@@ -1,0 +1,20 @@
+# Source provenance
+
+Imported from the author's NJU DLCO workspace, revision
+`57bb75260f7918237d21060a612410422647cb9d`. This checkout builds on its own.
+
+| Origin | Genesis adaptation |
+| --- | --- |
+| Lab10 `rv32ip/rv32ip.v` | Five-stage RV32I teaching core, continuous enable, unused debug alias removed |
+| Lab10 `rv32ip/{imem,dmem}.v` | Synchronous bootstrap ROM and 128 KiB RAM with four byte banks |
+| Lab11 `terminal/{keyboard,vga_ctrl,vram}.v` | PS/2 and VGA timing, reset and synchronizer adjustments, character RAM |
+| Lab11 `terminal/terminal.v`, `sim/tb_top.v` | Glyph addressing and PS/2 test stimulus adapted for CPU-driven output |
+| Lab11 `terminal/*.txt` | Scan-code, shift and font tables, normalized whitespace |
+| Lab11 `terminal/terminal.xdc` | Active Nexys A7 pins from the Digilent master constraints plus clock and configuration properties |
+
+Board references: [Digilent master constraints](https://github.com/Digilent/digilent-xdc/blob/master/Nexys-A7-100T-Master.xdc)
+and [Nexys A7 schematic, sheet 8](https://digilent.com/reference/_media/programmable-logic/nexys-a7/nexys-a7-d3-sch.pdf#page=8).
+
+Before public release, verify redistribution terms for course-provided
+code, tables, fonts and board constraints. No project-wide license has
+been selected yet.
