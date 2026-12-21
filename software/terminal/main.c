@@ -91,6 +91,7 @@ static void execute(char *line) {
     } else if (equal(cmd, "game")) seed_game();
     else if (equal(cmd, "demo")) show_landscape();
     else if (equal(cmd, "create")) show_words(*arg ? arg : "Hello World!");
+    else if (equal(cmd, "world")) show_world(arg);
     else if (equal(cmd, "help")) {
         console_print("hello\n"
                       "time\n"
@@ -100,6 +101,7 @@ static void execute(char *line) {
                       "game\n"
                       "demo\n"
                       "create [text]\n"
+                      "world [text]\n"
                       "help\n");
     } else console_print("Unknown Command\n");
 }
@@ -108,8 +110,8 @@ int main(void) {
     char line[128];
     console_clear();
     ROW_BASE = ROW_TITLE;
-    console_print("GENESIS   /   RV32I   /   25 MHz   /   Phase 2\n");
-    console_print("Type help for commands. Try demo or create.\n\n");
+    console_print("GENESIS   /   RV32I   /   25 MHz   /   Phase 3\n");
+    console_print("Type help for commands. Try world or world Hello World!\n\n");
     for (;;) {
         console_print("genesis> ");
         console_readline(line, sizeof line);

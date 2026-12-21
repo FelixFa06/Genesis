@@ -9,5 +9,7 @@ rtl/gpu/vga_ctrl.v
 rtl/gpu/text_layer.v
 rtl/gpu/gpu.v
 rtl/gpu/world_memory.v
+rtl/physics/material_rules.v
+rtl/physics/physics_engine.v
 rtl/soc/genesis_soc.v
 rtl/top.v

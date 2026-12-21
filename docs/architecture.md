@@ -1,4 +1,4 @@
-# Phase 2 architecture
+# Phase 3 architecture
 
 ```text
                    ┌───── 16 KiB ROM ─────┐
@@ -87,6 +87,7 @@ world are clipped. Unknown commands do nothing.
 | 2 | Bresenham line including both endpoints, one step per cycle |
 | 3 | Transparent 9 × 16 glyph. Bits 23:16 select the character, bit 24 doubles both axes |
 | 4 | Present at the next start of vertical sync. Bit 8 enables the world and swaps banks. Bit 9 enables text |
+| 5 | Step the current world into the back bank. Bits 9:8 select down (0), left (1), up (2) or right (3) |
 
 Each BRAM bank contains 76,800 indices at `320*y+x`. GPU state advances
 on the falling edge and writes commit on the next rising edge. The front
@@ -100,4 +101,34 @@ Reset selects text only and cancels pending work. Initialize palette entries
 and draw the entire back bank before first use. Palette writes take effect
 immediately. Present stays busy until the frame boundary. The two banks are
 never copied. The demo redraws the entire scene for each flip. Selecting
-text alone leaves the front bank unchanged. Physics is deferred to Phase 3.
+text alone leaves the front bank unchanged.
+
+## Physics
+
+The C application initializes the palette and draws a complete scene, then
+presents it. Each running frame issues STEP followed by PRESENT. During STEP
+one synchronous port continues VGA scanout. The other reads the same front
+bank for physics and writes the new state to the separate back bank. The
+single command slot excludes simultaneous drawing or swaps. Pausing stops
+both commands. CPU RAM, the linker layout and MMIO addresses are unchanged.
+
+Only `world` assigns physical meaning to palette indices. The upper nibble
+selects air (0), sand (1), water (2) or rock (3). Swaps carry the whole byte,
+including its shade. Solid rock strips contain the controls at the top and
+bottom so they stay fixed under any gravity direction.
+
+[physics_engine.v](../rtl/physics/physics_engine.v) partitions the bank into
+disjoint 2 × 2 blocks. Origins shift between passes, changing relative X/Y
+parity every eight steps to expose both diagonals. Out-of-bounds cells are
+fixed rock and never written. Each block takes four reads, one rule cycle
+and four writes. At most 161 × 121 × 9 = 175,329 clocks (7.01 ms at 25 MHz)
+fit within the 420,000 clocks per display frame. This is a cycle budget.
+The actual update rate also depends on command scheduling and presentation.
+
+[material_rules.v](../rtl/physics/material_rules.v) rotates each block to
+downward gravity. Sand falls through air or water, water through air. Try
+vertical pairs first, then a diagonal unless two rocks seal the corner.
+Otherwise a seeded LFSR gates sideways water/air swaps. Inverse rotation
+restores screen coordinates. Each result permutes the four original bytes.
+With one write per real cell this preserves every palette count until the
+user loads a new scene. Water has no pressure or velocity state.

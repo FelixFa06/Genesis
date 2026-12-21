@@ -122,8 +122,8 @@ module tb_top;
     initial begin
         $readmemh("scancode.txt", codes);
         await_cursor(3, 9);
-        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 2");
-        check_text(1, 0, "Type help for commands. Try demo or create.");
+        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 3");
+        check_text(1, 0, "Type help for commands. Try world or world Hello World!");
         check_text(3, 0, "genesis> ");
         check_cell(2239, " ");
         wait (dut.video.valid && dut.x == 3 && dut.y == 2);
@@ -222,7 +222,7 @@ module tb_top;
         if (dut.soc.cursor !== 219 || dut.soc.key !== 0 || led !== 0) begin
             $display("FAIL warm reset"); $finish;
         end
-        type_text("help"); enter(13);
+        type_text("help"); enter(14);
         check_text(4, 0, "hello ");
         check_text(5, 0, "time ");
         check_text(6, 0, "fib n ");
@@ -231,23 +231,24 @@ module tb_top;
         check_text(9, 0, "game ");
         check_text(10, 0, "demo ");
         check_text(11, 0, "create [text] ");
-        check_text(12, 0, "help ");
-        check_text(13, 0, "genesis> ");
-        type_text("  fib   7 "); enter(15);
-        check_text(14, 0, "13 ");
-        type_text("fib -1"); enter(17);
-        check_text(16, 0, "Usage: fib n (0..47)");
-        type_text("game"); send(8'h5a); await_cursor(19, 6);
-        check_text(19, 0, "plot> ");
+        check_text(12, 0, "world [text] ");
+        check_text(13, 0, "help ");
+        check_text(14, 0, "genesis> ");
+        type_text("  fib   7 "); enter(16);
+        check_text(15, 0, "13 ");
+        type_text("fib -1"); enter(18);
+        check_text(17, 0, "Usage: fib n (0..47)");
+        type_text("game"); send(8'h5a); await_cursor(20, 6);
+        check_text(20, 0, "plot> ");
         // Choose the correct plot from the timer value captured when game started.
         idx = (sampled_ms % 32) + 1;
         if (idx >= 10) type_text(8'd48 + idx / 10);
-        type_text(8'd48 + idx % 10); enter(21);
-        check_text(20, 0, "A sprout! Tries: 1");
-        check_text(21, 0, "genesis> ");
+        type_text(8'd48 + idx % 10); enter(22);
+        check_text(21, 0, "A sprout! Tries: 1");
+        check_text(22, 0, "genesis> ");
         $display("PASS warm reset, help, argument validation, seed game win");
         // Scroll the startup prompt from row 3 to the top without clearing.
-        for (k = 22; k <= 32; k = k + 1) enter(k);
+        for (k = 23; k <= 32; k = k + 1) enter(k);
         check_top_prompt();
         $display("PASS normal prompt color after scrolling the title away");
 
@@ -278,12 +279,27 @@ module tb_top;
         if (dut.soc.world_on || !dut.soc.text_on || dut.soc.busy) begin
             $display("FAIL GPU reset"); $finish;
         end
+        type_text("world"); send(8'h5a);
+        wait (dut.soc.world_on && dut.soc.graphics.physics);
+        check_pixel(180, 66, 12'hfd8);
+        check_pixel(240, 162, 12'h123);
+        check_pixel(8, 302, 12'h5cf);
+        // Queue a direction change during the first step. A frame later
+        // the live bank must contain the first pass, not stale draw data.
+        type_text("a");
+        wait (dut.soc.graphics.physics && dut.soc.graphics.color == 1);
+        check_pixel(240, 162, 12'he93);
+        type_text("q"); await_cursor(4, 9);
+        if (dut.soc.world_on || !dut.soc.text_on) begin
+            $display("FAIL world exit"); $finish;
+        end
+        $display("PASS world, gravity change and return to terminal");
         $display("GENESIS PASS");
         $finish;
     end
 
     initial begin
-        #200000000;
+        #250000000;
         $display("FAIL timeout pc=%h cursor=%d expected=%d", dut.soc.pc, dut.soc.cursor, target_cursor);
         $finish;
     end

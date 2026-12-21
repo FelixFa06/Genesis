@@ -7,18 +7,19 @@ the board.
 
 [中文开发与验收指南](docs/development.md) · [Architecture and MMIO](docs/architecture.md) · [Source notes](docs/origins.md)
 
-## Phase 2 — a 2D GPU and a bare-metal C terminal
+## Phase 3 — a falling sand world on the FPGA
 
 A freestanding C program running on the FPGA handles line editing, wrapping,
 scrolling and commands. The 25 MHz processor drives a 70 × 30 text plane
 over 640 × 480 VGA. A 32-byte ASCII queue holds incoming keys while the CPU
 is busy. The GPU draws into a pair of 320 × 240 indexed framebuffers. Each
 world pixel covers 2 × 2 VGA pixels. The native text layer can overlay the
-scene. Gravity and ecosystem simulation are future work.
+scene. A hardware cellular automaton updates sand and water in those same
+banks. Use the keyboard to change gravity. Tilt sensing and plants are future work.
 
 ```text
-GENESIS   /   RV32I   /   25 MHz   /   Phase 2
-Type help for commands. Try demo or create.
+GENESIS   /   RV32I   /   25 MHz   /   Phase 3
+Type help for commands. Try world or world Hello World!
 
 genesis> hello
 Hello World!
@@ -41,10 +42,16 @@ plot>
 | `game` | Find the seed in six guesses, or type `quit` |
 | `demo` | Animated sunset lake. Space toggles the terminal overlay. Press Q to return |
 | `create [text]` | Draw gold letters on a star field. Defaults to `Hello World!`. Press any printable key to return |
+| `world [text]` | Run the mixed sand and water scene, or start paused with the supplied text made of sand |
 | `help` | List commands |
 
 Commands are case sensitive. Unknown commands print `Unknown Command`.
 Backspace stops at the prompt. A command line accepts 127 printable characters.
+
+Try `world Hello World!` and press Space to release the letters. In the
+world, use **W/A/S/D** for up/left/down/right gravity, **Space** to pause
+or resume, **R** to reset the scene and **Q** to return. **1** selects
+paused sand letters, **2** the waterfall and **3** the mixed basin.
 
 ## Build and program
 
@@ -62,7 +69,7 @@ image, checks setup and hold timing, and tests the routed design from PS/2
 input to VGA pixels before publishing. Programming requires one connected
 JTAG target with one xc7a100t. It does not write flash.
 
-Connect VGA and a USB keyboard. CPU RESET restores the Phase 2 banner and
+Connect VGA and a USB keyboard. CPU RESET restores the Phase 3 banner and
 prompt. See the [development guide](docs/development.md) for tool selection,
 simulation and board checks.
 
@@ -73,6 +80,7 @@ simulation and board checks.
 | `rtl/core`, `rtl/memory` | Pipeline, dual-port ROM, RAM and load extension |
 | `rtl/soc`, `rtl/top.v` | MMIO, clock, reset and board connections |
 | `rtl/peripherals`, `rtl/gpu` | PS/2, key queue, GPU, framebuffers, text and VGA |
+| `rtl/physics` | Block traversal, gravity and material exchanges |
 | `software/boot`, `software/include` | Startup code, linker script and MMIO definitions |
 | `software/terminal` | Console and command interpreter |
 | `software/graphics` | Drawing API and demo scenes |

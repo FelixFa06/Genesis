@@ -96,28 +96,123 @@ void show_landscape(void) {
     gpu_present(TERMINAL);
 }
 
-void show_words(const char *s) {
-    colors();
-    gpu_clear(NIGHT);
-    for (unsigned i = 0; i < 80; ++i)
-        gpu_pixel((i * 73) % WIDTH, (i * i * 13 + 11) % HEIGHT, i % 2 ? 2 : 4);
-
+static void centered_words(const char *s, unsigned center_y, uint8_t ink) {
     unsigned n = 0;
     while (s[n]) ++n;
     unsigned scale = n <= 17 ? 2 : 1;
     unsigned rows = (n + 31) / 32;
-    unsigned y = (HEIGHT - (rows - 1) * 20 - 16 * scale) / 2;
+    unsigned y = center_y - (rows - 1) * 10 - 8 * scale;
     while (n) {
         unsigned count = n > 32 ? 32 : n;
         unsigned x = (WIDTH - count * 9 * scale) / 2;
         for (unsigned i = 0; i < count; ++i) {
-            gpu_glyph(x, y, *s++, GOLD, scale == 2);
+            gpu_glyph(x, y, *s++, ink, scale == 2);
             x += 9 * scale;
         }
         y += 20;
         n -= count;
     }
+}
+
+void show_words(const char *s) {
+    colors();
+    gpu_clear(NIGHT);
+    for (unsigned i = 0; i < 80; ++i)
+        gpu_pixel((i * 73) % WIDTH, (i * i * 13 + 11) % HEIGHT, i % 2 ? 2 : 4);
+    centered_words(s, HEIGHT / 2, GOLD);
     gpu_present(WORLD);
     key_read();
     gpu_present(TERMINAL);
+}
+
+// In world mode the high nibble is the material, the low nibble is its shade.
+enum { AIR = 0, SAND = 0x10, WATER = 0x20, ROCK = 0x30 };
+
+static void ledge(unsigned x, unsigned y, unsigned w, unsigned h) {
+    gpu_fill_rect(x, y, w, h, ROCK + 1);
+    gpu_fill_rect(x, y, w, 2, ROCK + 2);
+}
+
+static void basin(unsigned scene, const char *words) {
+    gpu_clear(AIR);
+    // Solid header/footer keep labels stationary even when gravity reverses.
+    gpu_fill_rect(0, 0, WIDTH, 18, ROCK);
+    gpu_fill_rect(0, 222, WIDTH, 18, ROCK);
+    gpu_text(6, 1, "1 Sand", scene == 1 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(78, 1, "2 Water", scene == 2 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(159, 1, "3 Mix", scene == 3 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(222, 1, "WASD: Tilt", ROCK + 3, 0);
+    gpu_text(11, 223, "Space: Run/Pause R: Reset Q: Quit", ROCK + 3, 0);
+
+    if (scene == 1) {
+        centered_words(words, 65, SAND);
+        for (unsigned i = 0; i < 7; ++i)
+            ledge(27 + 41 * i, 119 + (i % 3) * 16, 20, 6);
+        ledge(0, 183, 70, 39);
+        ledge(250, 183, 70, 39);
+    } else if (scene == 2) {
+        gpu_fill_rect(5, 26, 98, 52, WATER);
+        gpu_fill_rect(5, 26, 98, 3, WATER + 1);
+        ledge(0, 78, 85, 144);
+        ledge(85, 124, 85, 98);
+        ledge(170, 169, 56, 53);
+    } else {
+        gpu_fill_rect(0, 151, WIDTH, 71, WATER);
+        gpu_fill_rect(0, 151, WIDTH, 3, WATER + 1);
+        for (unsigned i = 0; i < 64; ++i)
+            gpu_fill_rect((i * 73) % WIDTH, 158 + (i * 23) % 60, 9, 1, WATER + 1);
+        for (unsigned i = 0; i < 12; ++i)
+            gpu_fill_rect(87 + i * 3, 33 + i * 4, 146 - i * 6, 4, SAND + (i % 3));
+        ledge(60, 106, 83, 7);
+        ledge(177, 106, 83, 7);
+        ledge(0, 191, 52, 31);
+        ledge(268, 191, 52, 31);
+    }
+    gpu_present(WORLD);
+}
+
+void show_world(const char *s) {
+    unsigned scene = *s ? 1 : 3;
+    const char *words = *s ? s : "Hello World!";
+    gpu_palette(AIR, 0x123);
+    gpu_palette(SAND, 0xfd8);
+    gpu_palette(SAND + 1, 0xfb4);
+    gpu_palette(SAND + 2, 0xe93);
+    gpu_palette(WATER, 0x28c);
+    gpu_palette(WATER + 1, 0x5cf);
+    gpu_palette(ROCK, 0x112);
+    gpu_palette(ROCK + 1, 0x456);
+    gpu_palette(ROCK + 2, 0x899);
+    gpu_palette(ROCK + 3, 0x9ed);
+    gpu_palette(ROCK + 4, 0xfd8);
+
+    for (;;) {
+        basin(scene, words);
+        enum gravity direction = DOWN;
+        int paused = scene == 1;
+        for (;;) {
+            if (paused || (KEY_DATA & 0x100)) {
+                char key = key_read();
+                if (key >= 'A' && key <= 'Z') key += 'a' - 'A';
+                if (key == 'q') {
+                    gpu_present(TERMINAL);
+                    return;
+                }
+                if (key >= '1' && key <= '3') {
+                    scene = key - '0';
+                    break;
+                }
+                if (key == 'r') break;
+                if (key == ' ') paused = !paused;
+                if (key == 'w') direction = UP;
+                if (key == 'a') direction = LEFT;
+                if (key == 's') direction = DOWN;
+                if (key == 'd') direction = RIGHT;
+            }
+            if (!paused) {
+                gpu_step(direction);
+                gpu_present(WORLD);
+            }
+        }
+    }
 }

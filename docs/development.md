@@ -1,4 +1,4 @@
-# Genesis Phase 2 开发与验收
+# Genesis Phase 3 开发与验收
 
 ## 日常使用
 
@@ -46,23 +46,28 @@ python scripts/build.py clean
 将显示器接入 VGA，将键盘接入 USB Host，接好 JTAG 并上电。运行 `prog`。若使用 Hardware Manager 手动烧录，只选择 `build/genesis.bit`。配置完成后和按下再松开 CPU RESET 后都应看到以下画面。
 
 ```text
-GENESIS   /   RV32I   /   25 MHz   /   Phase 2
-Type help for commands. Try demo or create.
+GENESIS   /   RV32I   /   25 MHz   /   Phase 3
+Type help for commands. Try world or world Hello World!
 
 genesis>
 ```
 
-若标题没有 `Phase 2`，先核对烧录文件。若无法输入，按住 Shift 检查 LED[0] 亮起、松开后熄灭，帮助区分键盘接收与终端处理问题。
+若标题没有 `Phase 3`，先核对烧录文件。若无法输入，按住 Shift 检查 LED[0] 亮起、松开后熄灭，帮助区分键盘接收与终端处理问题。
 
 先验收图形，再检查原有终端功能。图形模式下按键直接生效，无需再按回车。
 
 | 操作 | 预期结果 |
 | --- | --- |
+| 输入 `world Hello World!` 回车 | 金色沙粒组成文字，初始暂停。点按空格开始下落，沙粒被平台分流。再按空格暂停 |
+| 在世界中按 2 | 水流沿台阶下落，汇入右侧低处 |
+| 按 3 或从终端输入 `world` | 沙水混合场景自动运行。观察沙粒从缺口落入水中并沉底 |
+| 点按 W、A、S、D | 重力依次向上、左、下、右，边界不穿透，岩石和提示栏始终固定。暂停时可先选方向再按空格 |
+| 按 R、1、Q | R 重建当前场景并恢复向下重力，1 恢复暂停的沙字场景，Q 返回终端 |
 | 输入 `demo` 回车 | 落日、远山、松树、湖面和左下角 GENESIS。云和倒影持续移动，无明显撕裂 |
 | 在湖景中点按空格，再点按一次 | 终端文字叠加到湖景上，再恢复全屏湖景。按 Q 返回提示符 |
 | 输入 `create` 回车 | 星空中央显示金色 `Hello World!`。按 Q 返回 |
 | 输入 `create Genesis`，再试超过 17 个字符的文字 | 显示输入内容。短文字放大两倍，长文字用原尺寸，每 32 个字符换行。按任意可打印键退出 |
-| 湖景中按 CPU RESET | 恢复 Phase 2 终端，无图形残留 |
+| 湖景或沙水场景中按 CPU RESET | 恢复 Phase 3 终端，无图形残留 |
 | 在空提示符按退格，再输入 `hellx`、退格、`o`、回车 | 提示符保留，下一行显示 `Hello World!` |
 | 空行按主键盘回车，再用小键盘回车提交 `fib 12` | 空行换出一个新提示符，命令输出 144 |
 | 隔一秒执行两次 `time` | 显示复位后经过的毫秒数，差值约为输入间隔。32 位计数约 49.7 天回绕 |
@@ -78,6 +83,7 @@ genesis>
 
 - `sim/tb_units.v` 单独检查 RAM 字节写使能、符号扩展、错误奇偶校验、半帧超时恢复、12.5 kHz 回车和退格、小键盘回车、左右 Shift、Caps Lock 和 FIFO 满载回绕。
 - `sim/tb_gpu.v` 检查矩形裁剪、直线、透明字模、调色板、像素放大、交换时机和前台显存保护。
+- `sim/tb_physics.v` 穷举 2,048 组物质、重力和扩散组合，在 16 × 12 网格上连续更新 1,000 步，逐步检查每格只写一次、岩石不动及全部颜色计数守恒。
 - `sim/tb_top.v` 运行完整固件。两套测试共享 `sim/ps2_tasks.vh`。终端按预期光标位置推进，超时会显示 PC、当前光标和目标位置。修改提示符或命令输出行数时同步更新断言。
 - 普通代码推送运行 Linux CI。拉取请求、标签推送和手动触发增加 Windows CI。仅修改 Markdown 的普通推送和拉取请求跳过仿真。
 
@@ -86,7 +92,7 @@ genesis>
 Windows Vivado 2020.2 XSim 与 WSL Ubuntu Icarus Verilog 12 共用
 `sim/tb_top.v`，成功标志为 `GENESIS PASS`。测试台发出加速的 PS/2 帧，
 检查 C 程序写入的字符、VGA 字模采样、消隐、计时器、按键缓存、滚屏、小游戏和热复位。
-图形回归通过键盘发送 `create g` 和 `demo`，从 VGA 输出检查文字放大、湖景、图层切换和退出。
+图形回归通过键盘发送 `create g`、`demo` 和 `world`，从 VGA 输出检查文字放大、湖景、图层切换和沙粒位移，并验证改变重力与退出。
 
 `build` 自动运行 `sim/tb_pins.v`。测试台从 PS/2 引脚发送带松键码的编辑序列，根据行场同步从 VGA 引脚核对前六行的文字像素。通过标志为 `GENESIS PINS PASS`。这是布线后网表功能仿真，不包含板外信号延迟。
 

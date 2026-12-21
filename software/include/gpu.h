@@ -5,6 +5,7 @@
 
 enum { WIDTH = 320, HEIGHT = 240 };
 enum { WORLD = 1, TERMINAL = 2, OVERLAY = 3 };
+enum gravity { DOWN, LEFT, UP, RIGHT };
 
 void gpu_wait(void);
 void gpu_palette(uint8_t index, uint16_t rgb);
@@ -14,6 +15,7 @@ void gpu_line(unsigned x, unsigned y, unsigned x1, unsigned y1, uint8_t color);
 void gpu_glyph(unsigned x, unsigned y, char ch, uint8_t color, int double_size);
 void gpu_text(unsigned x, unsigned y, const char *s, uint8_t color, int double_size);
 void gpu_present(unsigned layers);
+void gpu_step(enum gravity direction);
 
 static inline void gpu_clear(uint8_t color) {
     gpu_fill_rect(0, 0, WIDTH, HEIGHT, color);

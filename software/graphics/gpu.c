@@ -1,7 +1,7 @@
 #include "board.h"
 #include "gpu.h"
 
-enum { FILL = 1, LINE, GLYPH, PRESENT };
+enum { FILL = 1, LINE, GLYPH, PRESENT, STEP };
 
 void gpu_wait(void) {
     while (GPU_COMMAND & 1u) {}
@@ -58,4 +58,9 @@ void gpu_present(unsigned layers) {
     gpu_wait();
     GPU_COMMAND = PRESENT | layers << 8;
     gpu_wait(); // The old front bank is writable only after the flip.
+}
+
+void gpu_step(enum gravity direction) {
+    gpu_wait();
+    GPU_COMMAND = STEP | direction << 8;
 }

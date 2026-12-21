@@ -9,7 +9,7 @@ module gpu(
     output reg world_on, text_on,
     output [11:0] rgb
 );
-    localparam IDLE = 0, FILL = 1, LINE = 2, GLYPH = 3, PRESENT = 4;
+    localparam IDLE = 0, FILL = 1, LINE = 2, GLYPH = 3, PRESENT = 4, STEP = 5;
     reg [2:0] state;
     assign busy = state != IDLE;
 
@@ -42,8 +42,16 @@ module gpu(
     wire draw = inside_world && (state == FILL || state == LINE ||
                                  (state == GLYPH && mask[col]));
     wire [16:0] write_addr = y * 320 + x;
-    world_memory mem(.clk(clk), .front(front), .draw(draw && !reset),
-                     .write_addr(write_addr), .color(color), .pixel(pixel),
+    wire physics = state == STEP;
+    wire [16:0] phys_addr;
+    wire [7:0] phys_in, phys_out;
+    wire phys_write, phys_done;
+    physics_engine engine(.clk(clk), .reset(reset), .run(physics), .gravity(color[1:0]),
+                          .read_data(phys_in), .addr(phys_addr), .write_en(phys_write),
+                          .write_data(phys_out), .done(phys_done));
+    world_memory mem(.clk(clk), .front(front), .draw((draw || phys_write) && !reset),
+                     .addr(physics ? phys_addr : write_addr), .physics(physics),
+                     .read_data(phys_in), .color(physics ? phys_out : color), .pixel(pixel),
                      .screen_x(screen_x), .screen_y(screen_y));
 
     // MMIO and drawing advance on the CPU store edge. BRAM writes half a
@@ -75,6 +83,7 @@ module gpu(
                         end
                         GLYPH: if (x0 < 320 && y0 < 240) state <= GLYPH;
                         PRESENT: state <= PRESENT;
+                        STEP: state <= STEP;
                     endcase
                 end
                 1: begin x0 <= data[9:0]; y0 <= data[25:16]; end
@@ -96,6 +105,7 @@ module gpu(
                     err <= err - (step_x ? dy : 13'sd0) + (step_y ? dx : 13'sd0);
                 end
             end
+            STEP: if (phys_done) state <= IDLE;
             PRESENT: if (frame_start) begin
                 // For PRESENT the color byte carries the layer enables.
                 world_on <= color[0];
