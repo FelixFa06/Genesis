@@ -88,6 +88,17 @@ module tb_top;
         end
     endtask
 
+    task check_pixel(input integer x, input integer y, input [11:0] expected);
+        begin
+            wait (dut.video.valid && dut.x == x && dut.y == y);
+            #1;
+            if ({r,g,b} !== expected) begin
+                $display("FAIL pixel (%0d,%0d) expected %h got %h", x, y, expected, {r,g,b});
+                $finish;
+            end
+        end
+    endtask
+
     reg [31:0] sampled_ms;
     always @(negedge dut.clk)
         if (dut.soc.time_sel && !dut.soc.we)
@@ -111,8 +122,8 @@ module tb_top;
     initial begin
         $readmemh("scancode.txt", codes);
         await_cursor(3, 9);
-        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 1");
-        check_text(1, 0, "Type help for commands.");
+        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 2");
+        check_text(1, 0, "Type help for commands. Try demo or create.");
         check_text(3, 0, "genesis> ");
         check_cell(2239, " ");
         wait (dut.video.valid && dut.x == 3 && dut.y == 2);
@@ -230,12 +241,40 @@ module tb_top;
         for (k = 15; k <= 32; k = k + 1) enter(k);
         check_top_prompt();
         $display("PASS normal prompt color after scrolling the title away");
+
+        type_text("create g"); send(8'h5a);
+        wait (dut.soc.world_on && !dut.soc.text_on);
+        // Centered 2x glyph, then 2x raster scaling. g has ink at (3,5).
+        check_pixel(0, 0, 12'h112);
+        check_pixel(314, 228, 12'hfd8);
+        check_pixel(317, 231, 12'hfd8);
+        check_pixel(639, 479, 12'h112);
+        type_text("q"); await_cursor(33, 9);
+        if (dut.soc.world_on || !dut.soc.text_on) begin
+            $display("FAIL terminal restore"); $finish;
+        end
+        $display("PASS create, glyph scaling and return to prompt");
+
+        type_text("demo"); send(8'h5a);
+        wait (dut.soc.world_on && !dut.soc.text_on);
+        check_pixel(0, 0, 12'h236);
+        check_pixel(434, 224, 12'hffc);
+        type_text(" ");
+        wait (dut.soc.world_on && dut.soc.text_on);
+        check_pixel(0, 0, 12'h236);
+        check_pixel(3, 5, 12'h9ed);
+        $display("PASS landscape, double buffering and live text overlay");
+        reset_n = 0; #500 reset_n = 1;
+        await_cursor(3, 9);
+        if (dut.soc.world_on || !dut.soc.text_on || dut.soc.busy) begin
+            $display("FAIL GPU reset"); $finish;
+        end
         $display("GENESIS PASS");
         $finish;
     end
 
     initial begin
-        #50000000;
+        #200000000;
         $display("FAIL timeout pc=%h cursor=%d expected=%d", dut.soc.pc, dut.soc.cursor, target_cursor);
         $finish;
     end

@@ -7,16 +7,18 @@ the board.
 
 [中文开发与验收指南](docs/development.md) · [Architecture and MMIO](docs/architecture.md) · [Source notes](docs/origins.md)
 
-## Phase 1 — a bare-metal C terminal
+## Phase 2 — a 2D GPU and a bare-metal C terminal
 
 A freestanding C program running on the FPGA handles line editing, wrapping,
 scrolling and commands. The 25 MHz processor drives a 70 × 30 text plane
 over 640 × 480 VGA. A 32-byte ASCII queue holds incoming keys while the CPU
-is busy. Hardware graphics, gravity and ecosystem simulation are future work.
+is busy. The GPU draws into a pair of 320 × 240 indexed framebuffers. Each
+world pixel covers 2 × 2 VGA pixels. The native text layer can overlay the
+scene. Gravity and ecosystem simulation are future work.
 
 ```text
-GENESIS   /   RV32I   /   25 MHz   /   Phase 1
-Type help for commands.
+GENESIS   /   RV32I   /   25 MHz   /   Phase 2
+Type help for commands. Try demo or create.
 
 genesis> hello
 Hello World!
@@ -37,6 +39,8 @@ plot>
 | `echo text` | Print the argument |
 | `clear` | Clear the ring and return to the first row |
 | `game` | Find the seed in six guesses, or type `quit` |
+| `demo` | Animated sunset lake. Space toggles the terminal overlay. Press Q to return |
+| `create [text]` | Draw gold letters on a star field. Defaults to `Hello World!`. Press any printable key to return |
 | `help` | List commands |
 
 Commands are case sensitive. Unknown commands print `Unknown Command`.
@@ -58,7 +62,7 @@ image, checks setup and hold timing, and tests the routed design from PS/2
 input to VGA pixels before publishing. Programming requires one connected
 JTAG target with one xc7a100t. It does not write flash.
 
-Connect VGA and a USB keyboard. CPU RESET restores the Phase 1 banner and
+Connect VGA and a USB keyboard. CPU RESET restores the Phase 2 banner and
 prompt. See the [development guide](docs/development.md) for tool selection,
 simulation and board checks.
 
@@ -68,9 +72,10 @@ simulation and board checks.
 | --- | --- |
 | `rtl/core`, `rtl/memory` | Pipeline, dual-port ROM, RAM and load extension |
 | `rtl/soc`, `rtl/top.v` | MMIO, clock, reset and board connections |
-| `rtl/peripherals`, `rtl/gpu` | PS/2, key queue, VGA timing and text layer |
+| `rtl/peripherals`, `rtl/gpu` | PS/2, key queue, GPU, framebuffers, text and VGA |
 | `software/boot`, `software/include` | Startup code, linker script and MMIO definitions |
 | `software/terminal` | Console and command interpreter |
+| `software/graphics` | Drawing API and demo scenes |
 | `assets`, `constraints` | Glyphs, key tables and Nexys A7-100T XDC |
 | `scripts`, `sim` | Firmware build, Vivado and Icarus workflows, RTL tests |
 

@@ -1,0 +1,109 @@
+// One command in flight. Parameters stay frozen until the final write or flip.
+module gpu(
+    input clk, reset, we,
+    input [1:0] regno,
+    input [31:0] data,
+    output busy,
+    input frame_start,
+    input [9:0] screen_x, screen_y,
+    output reg world_on, text_on,
+    output [11:0] rgb
+);
+    localparam IDLE = 0, FILL = 1, LINE = 2, GLYPH = 3, PRESENT = 4;
+    reg [2:0] state;
+    assign busy = state != IDLE;
+
+    reg [9:0] x0, y0, arg_x, arg_y; // extent for FILL, endpoint for LINE
+    reg [9:0] x, y;
+    reg [7:0] color, ch;
+    reg zoom, front;
+    reg [11:0] palette [0:255];
+    wire [7:0] pixel;
+    assign rgb = palette[pixel];
+
+    // FILL and GLYPH share the row walk. Transparent font bits skip writes.
+    (* rom_style = "distributed" *) reg [11:0] font [0:4095];
+    initial $readmemh("vga_font.txt", font);
+    wire [9:0] u = x - x0;
+    wire [9:0] v = y - y0;
+    wire [3:0] row = zoom ? v[4:1] : v[3:0];
+    wire [3:0] col = zoom ? u[4:1] : u[3:0];
+    wire [11:0] mask = font[{ch, row}];
+    wire [9:0] width  = state == GLYPH ? (zoom ? 18 : 9) : arg_x;
+    wire [9:0] height = state == GLYPH ? (zoom ? 32 : 16) : arg_y;
+
+    // All-octant Bresenham. Both axes can step on the same cycle.
+    wire signed [12:0] dx = x0 < arg_x ? arg_x - x0 : x0 - arg_x;
+    wire signed [12:0] dy = y0 < arg_y ? arg_y - y0 : y0 - arg_y;
+    reg signed [12:0] err;
+    wire step_x = (err <<< 1) >= -dy;
+    wire step_y = (err <<< 1) <=  dx;
+    wire inside_world = x < 320 && y < 240;
+    wire draw = inside_world && (state == FILL || state == LINE ||
+                                 (state == GLYPH && mask[col]));
+    wire [16:0] write_addr = y * 320 + x;
+    world_memory mem(.clk(clk), .front(front), .draw(draw && !reset),
+                     .write_addr(write_addr), .color(color), .pixel(pixel),
+                     .screen_x(screen_x), .screen_y(screen_y));
+
+    // MMIO and drawing advance on the CPU store edge. BRAM writes half a
+    // cycle later, so the last pixel is committed before BUSY drops.
+    always @(negedge clk) begin
+        if (reset) begin
+            state <= IDLE;
+            front <= 0;
+            world_on <= 0;
+            text_on <= 1;
+            x0 <= 0;
+            y0 <= 0;
+            arg_x <= 0;
+            arg_y <= 0;
+        end else case (state)
+            IDLE: if (we) case (regno)
+                0: begin
+                    x <= x0;
+                    y <= y0;
+                    color <= data[15:8];
+                    ch <= data[23:16];
+                    zoom <= data[24];
+                    case (data[7:0])
+                        FILL: if (x0 < 320 && y0 < 240 && arg_x != 0 && arg_y != 0)
+                            state <= FILL;
+                        LINE: begin
+                            err <= dx - dy;
+                            state <= LINE;
+                        end
+                        GLYPH: if (x0 < 320 && y0 < 240) state <= GLYPH;
+                        PRESENT: state <= PRESENT;
+                    endcase
+                end
+                1: begin x0 <= data[9:0]; y0 <= data[25:16]; end
+                2: begin arg_x <= data[9:0]; arg_y <= data[25:16]; end
+                3: palette[data[23:16]] <= data[11:0];
+            endcase
+            FILL, GLYPH: begin
+                if (x == 319 || u == width - 1'b1) begin
+                    x <= x0;
+                    if (y == 239 || v == height - 1'b1) state <= IDLE;
+                    else y <= y + 1'b1;
+                end else x <= x + 1'b1;
+            end
+            LINE: begin
+                if (x == arg_x && y == arg_y) state <= IDLE;
+                else begin
+                    if (step_x) x <= x < arg_x ? x + 1'b1 : x - 1'b1;
+                    if (step_y) y <= y < arg_y ? y + 1'b1 : y - 1'b1;
+                    err <= err - (step_x ? dy : 13'sd0) + (step_y ? dx : 13'sd0);
+                end
+            end
+            PRESENT: if (frame_start) begin
+                // For PRESENT the color byte carries the layer enables.
+                world_on <= color[0];
+                text_on <= color[1];
+                if (color[0]) front <= !front;
+                state <= IDLE;
+            end
+            default: state <= IDLE;
+        endcase
+    end
+endmodule

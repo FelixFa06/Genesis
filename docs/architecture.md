@@ -1,4 +1,4 @@
-# Phase 1 architecture
+# Phase 2 architecture
 
 ```text
                    ┌───── 16 KiB ROM ─────┐
@@ -8,7 +8,8 @@
                                           │
 PS/2 ── scan decoder ── 32-byte FIFO ─────┤
                       millisecond timer ──┤
-                                          └── character RAM ── glyphs ── VGA
+                                          ├── character RAM ── glyphs ──┐
+                                          └── GPU ── two banks ── RGB ──┴── VGA
 ```
 
 ## Runtime and memory map
@@ -37,6 +38,10 @@ The original 1 KiB instruction image is incompatible with these interfaces.
 | `0x1000_0008` | SW | Bits 4:0 select the top physical row. Bit 5 highlights the first visible row in gold |
 | `0x1000_000C` | SW | Physical cell index for a blinking underline, 0xFFF hides it |
 | `0x2000_0000–0x2000_08BF` | SB | 32 × 70 character cells, byte per cell |
+| `0x3000_0000` | LW / SW | Read bit 0 for busy, write a command to start |
+| `0x3000_0004` | SW | Origin X in bits 9:0, Y in 25:16 |
+| `0x3000_0008` | SW | Width and height, or line endpoint, packed like the origin |
+| `0x3000_000C` | SW | Index in bits 23:16, RGB444 in 11:0. Live palette shared by both banks |
 
 Unmapped reads return zero and unmapped writes are ignored. Keep MMIO accesses
 volatile. The core has no read strobe, so polling the key register has no side
@@ -67,9 +72,32 @@ Firmware sets bit 5 only for the startup banner. Clearing the screen or
 scrolling writes just the row index, restoring the regular text color even
 when the ring wraps back to row zero.
 
-## Phase 2 boundary
+## GPU programming
 
-Keep the text layer at native resolution. Add a 160 × 120 world underneath
-at 4× scale. Two 16-bit grids would require 75 KiB before RAM packing. Start
-with keyboard-controlled gravity, verify material conservation, then add
-tilt input. The first visual target is a glyph mask turning into falling sand.
+Use [gpu.h](../software/include/gpu.h) from C. The GPU accepts one task at
+a time. Poll until idle before writing any registers. Writes while busy are
+ignored. Set the origin and any arguments first, then write the command.
+Bits 7:0 select the operation. Bits 15:8 give the palette index for drawing.
+Coordinates are unsigned, with (0,0) at the top left. Writes outside the
+world are clipped. Unknown commands do nothing.
+
+| Opcode | Operation |
+| --- | --- |
+| 1 | Fill a rectangle, one cell per cycle. Zero dimensions skip drawing. A pixel is 1 × 1 and a clear is 320 × 240 |
+| 2 | Bresenham line including both endpoints, one step per cycle |
+| 3 | Transparent 9 × 16 glyph. Bits 23:16 select the character, bit 24 doubles both axes |
+| 4 | Present at the next start of vertical sync. Bit 8 enables the world and swaps banks. Bit 9 enables text |
+
+Each BRAM bank contains 76,800 indices at `320*y+x`. GPU state advances
+on the falling edge and writes commit on the next rising edge. The front
+bank reads on that rising edge as the raster advances. Prefetching the next
+column and reading column zero during horizontal blanking aligns synchronous
+BRAM with the existing text and sync signals. Text ink and the cursor cover
+the world, including after terminal scrolling. Blank text reveals the world
+or the original terminal background.
+
+Reset selects text only and cancels pending work. Initialize palette entries
+and draw the entire back bank before first use. Palette writes take effect
+immediately. Present stays busy until the frame boundary. The two banks are
+never copied. The demo redraws the entire scene for each flip. Selecting
+text alone leaves the front bank unchanged. Physics is deferred to Phase 3.

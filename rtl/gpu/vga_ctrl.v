@@ -8,6 +8,7 @@ module vga_ctrl(
     output            hsync,     // 行同步信号
     output            vsync,     // 场同步信号
     output            valid,     // 消隐信号
+    output            frame_start,
     output     [3:0]  vga_r,     // 红色信号
     output     [3:0]  vga_g,     // 绿色信号
     output     [3:0]  vga_b      // 蓝色信号
@@ -63,6 +64,7 @@ module vga_ctrl(
     assign h_valid = (x_cnt > h_active) & (x_cnt <= h_backporch);
     assign v_valid = (y_cnt > v_active) & (y_cnt <= v_backporch);
     assign valid = h_valid & v_valid;
+    assign frame_start = x_cnt == 1 && y_cnt == 1;
 
     // 计算当前有效像素坐标
     assign h_addr = h_valid ? (x_cnt - 10'd145) : {10{1'b0}};

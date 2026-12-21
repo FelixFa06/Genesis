@@ -10,6 +10,10 @@
 #define ROW_TITLE   (1u << 5)  // Highlight the first visible row until clear or scroll.
 #define CURSOR      MMIO32(0x1000000cu)
 #define TEXT        ((volatile uint8_t *)0x20000000u)
+#define GPU_COMMAND MMIO32(0x30000000u) // Read bit 0 for BUSY.
+#define GPU_POS     MMIO32(0x30000004u)
+#define GPU_ARG     MMIO32(0x30000008u)
+#define GPU_PALETTE MMIO32(0x3000000cu)
 #define COLS        70u
 #define ROWS        30u
 #define RING_ROWS   32u

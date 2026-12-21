@@ -1,4 +1,4 @@
-"""Developer tests. Run both Icarus benches by default."""
+"""Developer tests. Run all Icarus benches by default."""
 import argparse
 import os
 from pathlib import Path
@@ -21,8 +21,10 @@ def icarus(work, unit_only):
         options = ["-B", os.environ["IVERILOG_ROOT"]]
     for asset in (rom.ROOT / "assets").glob("*.txt"):
         shutil.copyfile(asset, work / asset.name)
-    for bench in ("tb_units", "tb_top"):
+    for bench in ("tb_units", "tb_gpu", "tb_top"):
         if bench == "tb_top":
+            if unit_only:
+                break
             rom.build(work)
         subprocess.run(["iverilog", *options, "-g2012", "-I", "sim", "-s", bench,
                         "-o", work / "test.vvp", "-f", "rtl/files.f", f"sim/{bench}.v"],
@@ -31,8 +33,6 @@ def icarus(work, unit_only):
         print(output, end="")
         if "GENESIS PASS" not in output.splitlines():
             sys.exit(f"{bench} failed")
-        if unit_only:
-            break
 
 
 if __name__ == "__main__":

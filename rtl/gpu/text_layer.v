@@ -6,6 +6,7 @@ module text_layer(
     input [4:0] row_base,
     input title_visible, blink,
     input [9:0] x, y,
+    output covered,
     output [11:0] rgb
 );
     wire [6:0] col = x / 9;
@@ -21,6 +22,6 @@ module text_layer(
     wire [11:0] glyph = font[{ch, y[3:0]}];
     wire underline = blink && addr == cursor && y[3:0] >= 14;
     wire [11:0] ink = (title_visible && y < 16) ? 12'hfd8 : 12'h9ed;
-    assign rgb = col >= 70 ? 12'h123 : underline ? 12'hfd8 :
-                 glyph[px] ? ink : 12'h123;
+    assign covered = col < 70 && (underline || glyph[px]);
+    assign rgb = underline ? 12'hfd8 : ink;
 endmodule

@@ -1,7 +1,7 @@
 module genesis_soc(
     input clk, reset,
     input [7:0] ascii,
-    input key_press,
+    input key_press, frame_start,
     input [9:0] x, y,
     output [11:0] rgb
 );
@@ -23,6 +23,7 @@ module genesis_soc(
     wire rom_sel = (addr[31:14] == 0);
     wire key_sel = (addr == 32'h1000_0000);
     wire time_sel = (addr == 32'h1000_0004);
+    wire gpu_sel = addr[31:4] == 28'h3000000 && addr[1:0] == 0;
     wire text_sel = (addr[31:12] == 20'h20000 && addr[11:0] < 2240);
     wire sw = we && op == 3'b010;
     dmem ram(.addr(addr), .dataout(ram_data), .datain(wdata),
@@ -56,12 +57,20 @@ module genesis_soc(
             if (sw && addr == 32'h1000_000c) cursor <= wdata[11:0];
         end
     end
+    wire busy, covered, world_on, text_on;
+    wire [11:0] text_rgb, world_rgb;
     assign rdata = key_sel ? {23'b0, key} : time_sel ? uptime :
+                   gpu_sel && addr[3:2] == 0 ? {31'b0, busy} :
                    ram_sel ? ram_data : rom_sel ? rom_data : 32'b0;
 
     text_layer text_out(.clk(wclk), .we(we && text_sel && op == 3'b000),
                         .waddr(addr[11:0]), .wdata(wdata[7:0]),
                         .row_base(row_base), .title_visible(title_visible),
                         .cursor(cursor), .blink(!uptime[9]),
-                        .x(x), .y(y), .rgb(rgb));
+                        .x(x), .y(y), .covered(covered), .rgb(text_rgb));
+    gpu graphics(.clk(clk), .reset(reset), .we(sw && gpu_sel),
+                 .regno(addr[3:2]), .data(wdata), .busy(busy),
+                 .frame_start(frame_start), .screen_x(x), .screen_y(y),
+                 .world_on(world_on), .text_on(text_on), .rgb(world_rgb));
+    assign rgb = text_on && covered ? text_rgb : world_on ? world_rgb : 12'h123;
 endmodule

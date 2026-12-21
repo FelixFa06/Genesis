@@ -19,10 +19,12 @@ module top(
                   .ascii_key(ascii), .key_press(key_press));
 
     wire [9:0] x, y;
+    wire frame_start;
     wire [11:0] rgb;
     genesis_soc soc(.clk(clk), .reset(reset), .ascii(ascii), .key_press(key_press),
-                    .x(x), .y(y), .rgb(rgb));
+                    .x(x), .y(y), .frame_start(frame_start), .rgb(rgb));
     vga_ctrl video(.clk(clk), .tick_25mhz(1'b1), .reset(reset), .vga_data(rgb),
-                   .h_addr(x), .v_addr(y), .hsync(VGA_HS), .vsync(VGA_VS), .valid(),
+                   .h_addr(x), .v_addr(y), .frame_start(frame_start),
+                   .hsync(VGA_HS), .vsync(VGA_VS), .valid(),
                    .vga_r(VGA_R), .vga_g(VGA_G), .vga_b(VGA_B));
 endmodule

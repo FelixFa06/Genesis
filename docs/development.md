@@ -1,4 +1,4 @@
-# Genesis Phase 1 开发与验收
+# Genesis Phase 2 开发与验收
 
 ## 日常使用
 
@@ -38,6 +38,7 @@ python scripts/build.py clean
   键盘寄存器可重复读取，写入后才出队。队列容量 32 字节，满时丢弃无法入队的新按键。
 - `software/terminal/console.c` 负责回显、数字格式化和 32 行环形显存。屏幕显示其中 30 行，滚屏只清空下一行。
 - `software/terminal/main.c` 负责命令解析与小游戏。命令区分大小写，单行最多输入 127 个可打印字符。
+- `software/graphics/gpu.c` 封装绘制命令。`scene.c` 通过同一套接口绘制湖景和星空文字。两块 320 × 240 显存各用 75 KiB 片上存储，不占 CPU 主存。
 - 将新 RTL 文件逐行加入 `rtl/files.f`，路径相对于仓库根目录，统一使用正斜杠并匹配大小写。新增固件 C 文件放在 `software/` 中，脚本会自动发现。
 
 ## 实板验收顺序
@@ -45,16 +46,23 @@ python scripts/build.py clean
 将显示器接入 VGA，将键盘接入 USB Host，接好 JTAG 并上电。运行 `prog`。若使用 Hardware Manager 手动烧录，只选择 `build/genesis.bit`。配置完成后和按下再松开 CPU RESET 后都应看到以下画面。
 
 ```text
-GENESIS   /   RV32I   /   25 MHz   /   Phase 1
-Type help for commands.
+GENESIS   /   RV32I   /   25 MHz   /   Phase 2
+Type help for commands. Try demo or create.
 
 genesis>
 ```
 
-若首行只有 `Hello World!`，优先核对烧录文件。早期的 `build/build/genesis.bit` 使用 Phase 0 汇编程序，只回显字节，不处理回车和退格。若能看到 `Phase 1` 但无法输入，按住 Shift 检查 LED[0] 亮起、松开后熄灭，帮助区分键盘接收与终端处理问题。
+若标题没有 `Phase 2`，先核对烧录文件。若无法输入，按住 Shift 检查 LED[0] 亮起、松开后熄灭，帮助区分键盘接收与终端处理问题。
+
+先验收图形，再检查原有终端功能。图形模式下按键直接生效，无需再按回车。
 
 | 操作 | 预期结果 |
 | --- | --- |
+| 输入 `demo` 回车 | 落日、远山、松树、湖面和左下角 GENESIS。云和倒影持续移动，无明显撕裂 |
+| 在湖景中点按空格，再点按一次 | 终端文字叠加到湖景上，再恢复全屏湖景。按 Q 返回提示符 |
+| 输入 `create` 回车 | 星空中央显示金色 `Hello World!`。按 Q 返回 |
+| 输入 `create Genesis`，再试超过 17 个字符的文字 | 显示输入内容。短文字放大两倍，长文字用原尺寸，每 32 个字符换行。按任意可打印键退出 |
+| 湖景中按 CPU RESET | 恢复 Phase 2 终端，无图形残留 |
 | 在空提示符按退格，再输入 `hellx`、退格、`o`、回车 | 提示符保留，下一行显示 `Hello World!` |
 | 空行按主键盘回车，再用小键盘回车提交 `fib 12` | 空行换出一个新提示符，命令输出 144 |
 | 隔一秒执行两次 `time` | 显示复位后经过的毫秒数，差值约为输入间隔。32 位计数约 49.7 天回绕 |
@@ -69,6 +77,7 @@ genesis>
 ## 测试边界与持续集成
 
 - `sim/tb_units.v` 单独检查 RAM 字节写使能、符号扩展、错误奇偶校验、半帧超时恢复、12.5 kHz 回车和退格、小键盘回车、左右 Shift、Caps Lock 和 FIFO 满载回绕。
+- `sim/tb_gpu.v` 检查矩形裁剪、直线、透明字模、调色板、像素放大、交换时机和前台显存保护。
 - `sim/tb_top.v` 运行完整固件。两套测试共享 `sim/ps2_tasks.vh`。终端按预期光标位置推进，超时会显示 PC、当前光标和目标位置。修改提示符或命令输出行数时同步更新断言。
 - 普通代码推送运行 Linux CI。拉取请求、标签推送和手动触发增加 Windows CI。仅修改 Markdown 的普通推送和拉取请求跳过仿真。
 
@@ -77,10 +86,13 @@ genesis>
 Windows Vivado 2020.2 XSim 与 WSL Ubuntu Icarus Verilog 12 共用
 `sim/tb_top.v`，成功标志为 `GENESIS PASS`。测试台发出加速的 PS/2 帧，
 检查 C 程序写入的字符、VGA 字模采样、消隐、计时器、按键缓存、滚屏、小游戏和热复位。
+图形回归通过键盘发送 `create g` 和 `demo`，从 VGA 输出检查文字放大、湖景、图层切换和退出。
 
 `build` 自动运行 `sim/tb_pins.v`。测试台从 PS/2 引脚发送带松键码的编辑序列，根据行场同步从 VGA 引脚核对前六行的文字像素。通过标志为 `GENESIS PINS PASS`。这是布线后网表功能仿真，不包含板外信号延迟。
 
-修复首行配色后的 Phase 1 终端固件使用 2,692 字节 ROM。Windows Vivado 2020.2 完成布局布线，
-最差建立和保持余量分别为 +8.278 ns 和 +0.034 ns。
+Phase 2 首版固件使用 5,860 / 16,384 字节 ROM。综合使用 84 个 RAMB36 和 1 个 RAMB18，
+两块显存各用 24 个 RAMB36。Windows Vivado 2020.2 完成布局布线，
+最差建立和保持余量分别为 +3.388 ns 和 +0.055 ns。生成比特流时 DPOP-1 和 DPOP-2
+建议给显存写地址计算增加 DSP 流水级，当前 25 MHz 时序已通过。
 时序报告针对已约束路径，未建模外部 I/O 延迟。实板效果、原生 Windows GCC/Icarus、
 Linux Vivado 与远程 CI 仍需分别验证。

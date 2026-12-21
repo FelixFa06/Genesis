@@ -1,5 +1,6 @@
 #include "board.h"
 #include "console.h"
+#include "scene.h"
 
 static int equal(const char *a, const char *b) {
     while (*a && *a == *b) { ++a; ++b; }
@@ -88,8 +89,10 @@ static void execute(char *line) {
         console_print(arg);
         console_put('\n');
     } else if (equal(cmd, "game")) seed_game();
+    else if (equal(cmd, "demo")) show_landscape();
+    else if (equal(cmd, "create")) show_words(*arg ? arg : "Hello World!");
     else if (equal(cmd, "help")) {
-        console_print("hello  time  fib n  echo text  clear  game  help\n");
+        console_print("hello  time  fib n  echo text  clear  game  help  demo  create text\n");
         console_print("time = uptime in ms | fib: 0..47 | game: find the seed\n");
     } else console_print("Unknown Command\n");
 }
@@ -98,8 +101,8 @@ int main(void) {
     char line[128];
     console_clear();
     ROW_BASE = ROW_TITLE;
-    console_print("GENESIS   /   RV32I   /   25 MHz   /   Phase 1\n");
-    console_print("Type help for commands.\n\n");
+    console_print("GENESIS   /   RV32I   /   25 MHz   /   Phase 2\n");
+    console_print("Type help for commands. Try demo or create.\n\n");
     for (;;) {
         console_print("genesis> ");
         console_readline(line, sizeof line);
