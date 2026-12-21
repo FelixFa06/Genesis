@@ -1,4 +1,4 @@
-name: RTL smoke
+name: Genesis terminal
 on: [push, pull_request]
 permissions:
   contents: read
@@ -7,9 +7,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y iverilog binutils-riscv64-unknown-elf
+      - run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+      # Test a fresh C build. GCC versions can generate different valid images.
+      - run: python3 scripts/rom.py
       - run: python3 scripts/rom.py --check
       - run: python3 scripts/sim.py
+  # This job exercises the checked-in image without a cross compiler.
   windows:
     runs-on: windows-latest
     steps:

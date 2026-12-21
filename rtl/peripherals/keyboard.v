@@ -48,11 +48,11 @@ always @(posedge clk) begin
     else begin
         nextdata_n <= 1'b1;
         case (state)
-            IDLE: begin
+            IDLE, PRESS: begin
                 case (keydata)
                     8'hf0: begin cur_key <= 8'd0; state <= BREAK; end
                     8'he0: begin cur_key <= 8'd0; state <= EXT; end
-                    8'h12: begin cur_key <= 8'd0; l_shift <= 1'b1; end
+                    8'h12, 8'h59: begin cur_key <= 8'd0; l_shift <= 1'b1; end
                     8'h14: begin cur_key <= 8'd0; ctrl <= 1'b1; end
                     8'h11: begin cur_key <= 8'd0; l_alt <= 1'b1; end
                     8'h58: begin cur_key <= 8'd0; caps <= ~caps; end
@@ -64,28 +64,13 @@ always @(posedge clk) begin
                     end
                 endcase
             end
-            PRESS: begin
-                if (keydata == 8'hf0) begin
-                    cur_key <= 8'd0;
-                    state <= BREAK;
-                end
-                else if (keydata == 8'he0) begin
-                    cur_key <= 8'd0;
-                    state <= EXT;
-                end
-                else begin
-                    cur_key <= keydata;
-                    press_src <= 1'b1;   // 连发 make
-                    state <= PRESS;
-                end
-            end
             EXT: begin
                 cur_key <= 8'd0;
                 state <= (keydata == 8'hf0) ? BREAK : IDLE;   // 扩展键整个吞掉
             end
             BREAK: begin
                 case (keydata)
-                    8'h12: begin l_shift <= 1'b0; state <= IDLE; end
+                    8'h12, 8'h59: begin l_shift <= 1'b0; state <= IDLE; end
                     8'h14: begin ctrl <= 1'b0; state <= IDLE; end
                     8'h11: begin l_alt <= 1'b0; state <= IDLE; end
                     default: begin cur_key <= 8'd0; state <= IDLE; end

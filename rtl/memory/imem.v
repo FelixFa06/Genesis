@@ -1,11 +1,22 @@
-// Synchronous instruction ROM. The bootstrap fits in the Lab10 1 KiB ROM.
+// The two synchronous ROM ports serve instruction fetch and C constant loads.
 module imem(
     input rdclk,
-    input [31:0] addr,
-    output reg [31:0] dataout
+    input [31:0] addr, data_addr,
+    input [2:0] memop,
+    output reg [31:0] dataout,
+    output [31:0] load_data
 );
-    reg [31:0] ram [0:255];
-    initial $readmemh("boot.hex", ram);
-    always @(posedge rdclk)
-        dataout <= ram[addr[9:2]];
+    (* rom_style = "block" *) reg [31:0] rom [0:4095];
+    initial $readmemh("boot.hex", rom);
+
+    reg [31:0] raw;
+    reg [1:0] low;
+    reg [2:0] operation;
+    always @(posedge rdclk) begin
+        dataout <= rom[addr[13:2]];
+        raw <= rom[data_addr[13:2]];
+        low <= data_addr[1:0];
+        operation <= memop;
+    end
+    load_extend ext(.raw(raw), .low(low), .op(operation), .value(load_data));
 endmodule

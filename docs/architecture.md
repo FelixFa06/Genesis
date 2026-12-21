@@ -1,52 +1,66 @@
-# Bring-up architecture
+# Phase 1 architecture
 
 ```text
-100 MHz ── ÷4 ── 25 MHz ── RV32I ── instruction ROM
-                            │
-PS/2 pins ── decoder ── key latch ─┤ data port
-                       data RAM ─┤
-                                 └─ text RAM ── glyph lookup ── VGA
+                   ┌───── 16 KiB ROM ─────┐
+                   │ fetch      constants │
+                   ▼                      ▼
+100 MHz ÷ 4 ── RV32I pipeline ─────── data port ─── 128 KiB RAM
+                                          │
+PS/2 ── scan decoder ── 32-byte FIFO ─────┤
+                      millisecond timer ──┤
+                                          └── character RAM ── glyphs ── VGA
 ```
 
-The instruction and data ports are separate. PC starts at zero. The bootstrap
-ROM uses PC[9:2] and aliases every 1024 bytes. The generator rejects larger
-programs. Expand the ROM and define a linker map before migrating to C.
-The register file and RAM have no general power-on initialization guarantee.
-Firmware initializes the registers and memory it reads.
+## Runtime and memory map
 
-## Data port
+The CPU resets at PC zero. `software/boot/link.ld` places code and read-only
+data in the 16 KiB ROM. Its two synchronous ports allow an instruction fetch
+and a constant load on the same rising edge. Only PC bits 13:2 index the
+instruction port. Keep all executable code in ROM.
+
+The stack starts at 0x80020000, aligned to 16 bytes, and grows downward.
+Startup copies initialized data from its ROM load address into RAM, zeroes BSS
+and calls `main`. The linker reserves at least 4 KiB for the stack. The build
+uses RV32I/ILP32 with no relaxation or small-data addressing. It links compiler
+helpers from libgcc, with no hosted C library or OS.
+
+**Migration from the bootstrap** — the data RAM moved from zero to
+0x80000000 so C code can access literals in ROM. Rebuild old programs.
+The original 1 KiB instruction image is incompatible with these interfaces.
 
 | Byte address | Access | Meaning |
 | --- | --- | --- |
-| `0x0000_0000–0x0001_FFFF` | R/W | 128 KiB little-endian SRAM, naturally aligned byte, halfword and word operations |
-| `0x1000_0000` | LW / SW | Bit 8 valid, bits 7:0 ASCII. A store acknowledges the event |
-| `0x2000_0000–0x2000_0833` | SB | 2100 character cells, index = row × 70 + column |
+| `0x0000_0000–0x0000_3FFF` | R | ROM including string literals and initialization data |
+| `0x8000_0000–0x8001_FFFF` | R/W | 128 KiB RAM. Use naturally aligned little-endian loads and stores |
+| `0x1000_0000` | LW / SW | Bit 8 valid, bits 7:0 ASCII. A word store pops one key |
+| `0x1000_0004` | LW | Unsigned uptime in ms, one tick per 25,000 SoC clocks |
+| `0x1000_0008` | SW | Physical row at the top of the screen, modulo 32 |
+| `0x1000_000C` | SW | Physical cell index for a blinking underline, 0xFFF hides it |
+| `0x2000_0000–0x2000_08BF` | SB | 32 × 70 character cells, byte per cell |
 
-Unmapped reads return zero. Unmapped writes are ignored. The text aperture
-is write-only. The keyboard latch holds the latest event and is separate
-from the raw scan-code FIFO. Reads have no side effects because the CPU bus
-does not expose a load strobe. A concurrent arrival wins over an acknowledge.
-An ASCII FIFO will be needed before long-running shell commands.
+Unmapped reads return zero and unmapped writes are ignored. Keep MMIO accesses
+volatile. The core has no read strobe, so polling the key register has no side
+effects. When full, the FIFO retains its contents and drops new arrivals unless
+a pop frees space in the same cycle. Only ASCII-producing keys enter the FIFO.
 
-## Timing
+## Timing and display
 
-Pipeline registers advance at the falling edge. Instruction fetch, SRAM
-reads and register writeback use the rising edge. RAM, character stores and
-keyboard acknowledgement use the falling edge. Maintain this half-cycle
-contract when adding peripherals. The XDC defines the 100 MHz board clock
-and a 25 MHz generated clock. The reset input and PS/2 pins are sampled
-through synchronizers. Board I/O has no external delay model. Internal
-timing closure alone does not establish electrical behavior on a real board.
+Pipeline registers advance at the falling edge. Fetch, memory reads and
+register writeback use the rising edge. RAM stores and MMIO writes use the
+falling edge. Preserve the half-cycle timing contract when adding peripherals.
+The XDC describes a 100 MHz board clock and a generated 25 MHz clock.
+External I/O delays are not modeled. Inspect waveform and hardware behavior
+in addition to checking internal setup and hold slack.
 
-The text plane uses the first 630 columns of the 640-pixel scan line.
-Each character selects 16 rows of a 9-pixel bitmap. Unused columns take
-the background color. The 800 × 525 total raster runs at about 59.52 Hz.
+The raster totals 800 × 525 pixels at about 59.52 Hz. Each 9 × 16 glyph is
+addressed by ASCII code and pixel row. The CPU addresses a visible cell as
+`((base + row) % 32) * 70 + column`. On scroll it blanks the incoming row
+and advances the base. The VGA reader consumes 30 consecutive physical rows
+with wraparound. The last ten pixels of each line retain the background.
 
-## Planned graphics boundary
+## Phase 2 boundary
 
-Keep text at native resolution. Blend a 160 × 120 world underneath at
-4 × integer scale. Two 16-bit state grids need 75 KiB of raw storage.
-Start with immutable front and working back buffers, swap only at a frame
-boundary, and verify conservation when particles compete for a destination.
-The first visual target is a glyph mask turning into falling sand. Keep
-a keyboard-controlled gravity mode for simulation and board bring-up.
+Keep the text layer at native resolution. Add a 160 × 120 world underneath
+at 4× scale. Two 16-bit grids would require 75 KiB before RAM packing. Start
+with keyboard-controlled gravity, verify material conservation, then add
+tilt input. The first visual target is a glyph mask turning into falling sand.

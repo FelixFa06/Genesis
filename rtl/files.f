@@ -1,8 +1,10 @@
 rtl/core/rv32ip.v
+rtl/memory/load_extend.v
 rtl/memory/imem.v
 rtl/memory/dmem.v
 rtl/memory/vram.v
 rtl/peripherals/keyboard.v
+rtl/peripherals/key_fifo.v
 rtl/gpu/vga_ctrl.v
 rtl/gpu/text_layer.v
 rtl/soc/genesis_soc.v

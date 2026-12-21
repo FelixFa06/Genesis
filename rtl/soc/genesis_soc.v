@@ -5,7 +5,7 @@ module genesis_soc(
     input [9:0] x, y,
     output [11:0] rgb
 );
-    wire [31:0] pc, instruction, addr, wdata, rdata, ram_data;
+    wire [31:0] pc, instruction, addr, wdata, rdata, ram_data, rom_data;
     wire iclk, rclk, wclk, we;
     wire [2:0] op;
 
@@ -16,25 +16,46 @@ module genesis_soc(
         .dmemrdclk(rclk), .dmemwrclk(wclk), .dmemop(op),
         .dmemwe(we), .dbgdata()
     );
-    imem rom(.rdclk(iclk), .addr(pc), .dataout(instruction));
+    imem rom(.rdclk(iclk), .addr(pc), .dataout(instruction),
+             .data_addr(addr), .memop(op), .load_data(rom_data));
 
-    wire ram_sel = (addr[31:17] == 0);
+    wire ram_sel = (addr[31:17] == 15'h4000);
+    wire rom_sel = (addr[31:14] == 0);
     wire key_sel = (addr == 32'h1000_0000);
-    wire text_sel = (addr[31:12] == 20'h20000 && addr[11:0] < 2100);
+    wire time_sel = (addr == 32'h1000_0004);
+    wire text_sel = (addr[31:12] == 20'h20000 && addr[11:0] < 2240);
+    wire sw = we && op == 3'b010;
     dmem ram(.addr(addr), .dataout(ram_data), .datain(wdata),
              .rdclk(rclk), .wrclk(wclk), .memop(op), .we(we && ram_sel));
 
-    // Peek on read, acknowledge by store. The core has no read strobe.
-    // Prefer a new event over an acknowledgement in the same cycle.
-    reg [8:0] key;
+    wire [8:0] key;
+    key_fifo keyboard(.clk(wclk), .reset(reset), .push(key_press),
+                      .ascii(ascii), .pop(sw && key_sel), .head(key));
+
+    reg [14:0] sub_ms;
+    reg [31:0] uptime;
+    reg [4:0] row_base;
+    reg [11:0] cursor;
     always @(posedge wclk) begin
-        if (reset) key <= 0;
-        else if (key_press && ascii != 0) key <= {1'b1, ascii};
-        else if (we && key_sel) key <= 0;
+        if (reset) begin
+            sub_ms <= 0;
+            uptime <= 0;
+            row_base <= 0;
+            cursor <= 12'hfff;
+        end else begin
+            if (sub_ms == 24999) begin
+                sub_ms <= 0;
+                uptime <= uptime + 1'b1;
+            end else sub_ms <= sub_ms + 1'b1;
+            if (sw && addr == 32'h1000_0008) row_base <= wdata[4:0];
+            if (sw && addr == 32'h1000_000c) cursor <= wdata[11:0];
+        end
     end
-    assign rdata = key_sel ? {23'b0, key} : ram_sel ? ram_data : 32'b0;
+    assign rdata = key_sel ? {23'b0, key} : time_sel ? uptime :
+                   ram_sel ? ram_data : rom_sel ? rom_data : 32'b0;
 
     text_layer text_out(.clk(wclk), .we(we && text_sel && op == 3'b000),
                         .waddr(addr[11:0]), .wdata(wdata[7:0]),
+                        .row_base(row_base), .cursor(cursor), .blink(!uptime[9]),
                         .x(x), .y(y), .rgb(rgb));
 endmodule
