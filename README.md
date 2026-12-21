@@ -42,46 +42,25 @@ plot>
 Commands are case sensitive. Unknown commands print `Unknown Command`.
 Backspace stops at the prompt. A command line accepts 127 printable characters.
 
-## Build and test
+## Build and program
 
-Run from the repository root with Python 3.8+. For a quick local check,
-`unit` needs only Icarus Verilog. It tests RAM, the PS/2 decoder and the
-ASCII FIFO without booting the CPU. Other targets rebuild the firmware
-once with bare-metal GNU RISC-V GCC and binutils (RV32I/ILP32). Compilation
-failures stop the build before simulation or synthesis.
-
-Choose one target for the change you are making.
+Run from the repository root with Python 3.8+, bare-metal RISC-V GCC and
+Vivado with Artix-7 support. On Windows, replace python3 with python.
 
 ```sh
-python3 scripts/build.py unit      # fast RTL checks without RISC-V GCC
-python3 scripts/build.py firmware  # generate build/firmware/boot.hex
-python3 scripts/build.py sim       # compile and run Icarus Verilog
-python3 scripts/build.py xsim      # compile and run Vivado XSim
-python3 scripts/build.py synth     # Vivado synthesis only
-python3 scripts/build.py build     # Vivado through bitstream
+python3 scripts/build.py build    # compile and verify build/genesis.bit
+python3 scripts/build.py prog     # load it into the FPGA over JTAG
+python3 scripts/build.py clean    # remove generated output, keep local tools
 ```
 
-Each command works independently. Select a GNU prefix with `--prefix` or
-`CROSS_COMPILE`. Use a Vivado shell with Artix-7 support, set
-`GENESIS_VIVADO`, or pass `--vivado` with the path to the launcher.
-The optional `python3 scripts/rom.py --check` recompiles and compares
-the existing local ROM. Different compilers may produce different images.
+The only published file is `build/genesis.bit`. A rebuild invalidates the previous
+image, checks setup and hold timing, and tests the routed design from PS/2
+input to VGA pixels before publishing. Programming requires one connected
+JTAG target with one xc7a100t. It does not write flash.
 
-On Windows use `py -3` in place of `python3`. Native tools work from PATH.
-To use Ubuntu GCC and Icarus alongside Windows Vivado, set
-`$env:GENESIS_WSL = 'Ubuntu'` in PowerShell. Run the Windows Python entry
-point for Vivado targets. See the [development guide](docs/development.md)
-for commands using Vivado's bundled Python.
-
-The legacy `scripts/sim.py` and `scripts/genesis.tcl` commands also regenerate
-the ROM. The Tcl action `sim` selects XSim. Generated images and per-tool
-copies live under the ignored `build/` directory.
-
-The `sim` and `xsim` targets run the same PS/2-to-VGA testbench. Look for
-`GENESIS PASS`. The `build` command checks internal setup and hold timing,
-then writes `build/fpga/genesis.bit`. Use `synth` for synthesis only.
-Select the Nexys A7-100T in Hardware Manager and program it manually.
-Connect a VGA monitor and USB keyboard. CPU RESET restarts the terminal.
+Connect VGA and a USB keyboard. CPU RESET restores the Phase 1 banner and
+prompt. See the [development guide](docs/development.md) for tool selection,
+simulation and board checks.
 
 ## Repository map
 
@@ -96,4 +75,4 @@ Connect a VGA monitor and USB keyboard. CPU RESET restarts the terminal.
 | `scripts`, `sim` | Firmware build, Vivado and Icarus workflows, RTL tests |
 
 Add synthesizable files to `rtl/files.f`. Use root-relative paths with forward
-slashes and matching case. Generated tools and reports stay under `build/`.
+slashes and matching case. Build intermediates are temporary.

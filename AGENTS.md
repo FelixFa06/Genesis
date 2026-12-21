@@ -22,14 +22,13 @@
 
 ## 开发和验证
 
-从仓库根目录运行 `python3 scripts/build.py <目标>`。Windows 原生或 Windows Vivado 搭配 WSL Ubuntu 的命令见 [中文指南](docs/development.md)。测试按改动范围选择，以下目标无需依次执行。
+从仓库根目录运行 `python3 scripts/build.py build|prog|clean`。唯一上板文件为 `build/genesis.bit`。`prog` 会通过 JTAG 配置实板。开发测试独立使用 `python3 scripts/sim.py`，Windows 和 Linux 用法见 [中文指南](docs/development.md)。
 
 | 变化 | 默认验证 |
 | --- | --- |
 | 文档、注释 | 检查差异和链接 |
-| 小型 C 改动 | `firmware`，命令行为变化时再跑 `sim` |
-| 独立 RTL | 优先 `unit` 或相关模块测试，避免启动整个 SoC |
-| MMIO、集成行为 | 单平台 `sim` 或 `xsim` |
-| 大型架构变化、阶段里程碑 | 双平台回归，按需用 `synth` 看资源，准备上板时用 `build` 检查时序并生成比特流 |
+| 独立 RTL | 优先 `scripts/sim.py --unit` 或相关模块测试，避免启动整个 SoC |
+| C、MMIO、集成行为 | `scripts/sim.py` 或 `scripts/sim.py --xsim` |
+| 大型架构变化、阶段里程碑 | 双平台回归，准备上板时用 `build` 检查时序和布线后引脚功能并生成比特流 |
 
-`unit` 无需 GCC。系统仿真和 Vivado 目标自动重编固件，编译失败须停止。测试优先等待可观察事件并设置超时。日常修改不重复跑双平台和布局布线。报告关键结果、未测范围和必要的取舍，区分仿真、实现与实板验证。避免大段日志、重复复述计划或无关扩展。
+`--unit` 无需 GCC。系统仿真和 `build` 自动重编固件，编译失败须停止。测试优先等待可观察事件并设置超时。日常修改不重复跑双平台和布局布线。报告关键结果、未测范围和必要的取舍，区分仿真、实现与实板验证。避免大段日志、重复复述计划或无关扩展。

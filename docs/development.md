@@ -1,71 +1,33 @@
 # Genesis Phase 1 开发与验收
 
-## 统一构建入口
+## 日常使用
 
-统一入口为 `scripts/build.py`。每次按改动范围选一个目标即可。改键盘、FIFO 或 RAM 时先跑 `unit`，改终端命令或 MMIO 时跑一次 `sim`。重大变更或里程碑再做双平台回归。准备上板时用 `build`。
-
-除 `unit` 外，每个目标在启动下游工具前自动重编一次固件。编译失败时立即停止，旧镜像不会用于本次构建。
-
-| 目标 | 操作 | 主要输出 |
-| --- | --- | --- |
-| `unit` | Icarus 测键盘、FIFO、RAM，不启动 CPU，不依赖 GCC | `build/unit/` |
-| `firmware` | 编译并链接 RV32I 固件 | `build/firmware/boot.hex` |
-| `sim` | Icarus Verilog 仿真 | `build/icarus/` |
-| `xsim` | Vivado XSim 仿真 | `build/sim/` |
-| `synth` | Vivado 综合 | `build/synth/utilization_synth.rpt` |
-| `build` | Vivado 综合、实现、时序检查并生成比特流 | `build/fpga/genesis.bit` |
-
-`boot.hex` 由本机生成，Git 忽略整个 `build/`。系统级目标会复制最新的镜像到自己的工作目录，供 Verilog 的 `$readmemh` 读取。各测试通过时均输出 `GENESIS PASS`。构建不会自动烧录开发板。
-
-## 当前 Windows 电脑
-
-本机的 Windows Vivado 2020.2 自带 Python 3.8。Ubuntu GCC 和 Icarus 已解压在 `build/linux-tools/usr`。在 PowerShell 中设置以下会话变量，然后按需任选一个目标。
+从仓库根目录运行。Windows PowerShell 使用以下三条命令，Linux 把 `python` 换成 `python3`。
 
 ```powershell
-Set-Location E:\Genesis
-$tools = 'D:\Xilinx\Vivado\2020.2'
-$python = "$tools\tps\win64\python-3.8.3\python.exe"
-$env:GENESIS_VIVADO = "$tools\bin\vivado.bat"
-$env:GENESIS_WSL = 'Ubuntu'
-
-& $python scripts/build.py unit
-& $python scripts/build.py firmware
-& $python scripts/build.py sim
-& $python scripts/build.py xsim
-& $python scripts/build.py synth
-& $python scripts/build.py build
+python scripts/build.py build
+python scripts/build.py prog
+python scripts/build.py clean
 ```
 
-若要保留本地解压的工具链，请勿清空整个 `build/` 目录。也可按下文在 WSL 内安装工具。Windows 入口在发现本地 Linux 工具链且未指定交叉编译器时会自动使用 Ubuntu。显式设置 `GENESIS_WSL` 可选择发行版，Vivado 仍运行在 Windows。
+- `build` 先撤下旧的 `build/genesis.bit`，重编 RV32I 固件，再运行综合、布局布线和建立、保持时序检查。布线后网表通过 PS/2 到 VGA 引脚仿真，才发布唯一的 `build/genesis.bit`。如果失败，先修复错误，再重新构建。
+- `prog` 用 Vivado 通过 JTAG 配置 FPGA，断电后失效。只连接一块 Nexys A7-100T。没有比特流、输入文件比它新、JTAG 目标或匹配的 xc7a100t 器件数量不为一时会停止。无需打开 GUI。源码变化后请重新 `build`。
+- `clean` 清除上板文件、遗留构建目录和中断留下的临时目录。保留 `build/linux-tools/`。无需安装 Vivado 或 GCC，也无需在每次构建前执行。请等构建、仿真或烧录结束后再清理。
 
-## 在新环境安装
+固件、ROM、字模副本、实现和仿真中间文件均放在 `build/.work-*` 中，命令退出后自动回收。不要从临时目录手动烧录。构建结果和错误显示在终端。
 
-### Ubuntu 或 WSL Ubuntu
+## 工具准备
 
-```sh
-sudo apt-get update
-sudo apt-get install python3 iverilog gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
-python3 scripts/build.py unit
-python3 scripts/build.py sim
-```
+本机 Windows 已安装 Vivado 2020.2 和 WSL Ubuntu，`build/linux-tools/usr` 内有解压的交叉编译器和 Icarus。通常可直接使用上面的命令。
 
-Linux 下使用 Vivado 时，安装 Artix-7 支持并先加载安装目录中的 `settings64.sh`，再运行 `python3 scripts/build.py xsim`、`synth` 或 `build`。仅使用 Windows Vivado 时，从 Windows Python 调用这些目标。
+- 安装 Python 3.8+。Vivado 需要 Artix-7 和 XSim 支持。优先使用 `GENESIS_VIVADO` 指定的可执行文件，其次查找 PATH。Windows 还会尝试检测已注册的 Vivado 安装。Linux 可先加载 Vivado 的 `settings64.sh`。
+- 交叉工具链需支持 RV32I/ILP32。自动识别 `riscv64-unknown-elf-`、`riscv32-unknown-elf-` 和 `riscv-none-elf-`，也可用 `CROSS_COMPILE` 指定含末尾连字符的前缀。
+- Windows 可直接使用原生工具链。设置 `$env:GENESIS_WSL = 'Ubuntu'` 可将固件编译和 Icarus 交给 WSL，Vivado 留在 Windows。若检测到仓库本地 Linux GCC 且未指定前缀，会自动选择 Ubuntu。
+- Ubuntu 下可运行 `sudo apt-get install gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf iverilog`。Icarus 仅用于开发回归。烧录只需要 Vivado 和驱动。
 
-### Windows 原生
+## 开发测试
 
-安装 Python 3.8+、Icarus Verilog 和带 RV32I/ILP32 multilib 的 GNU RISC-V 裸机工具链。将工具加入 PATH，在 PowerShell 中执行 `py -3 scripts/build.py sim`。若使用 MSYS2 UCRT64，可在其终端内运行以下命令。
-
-```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-iverilog mingw-w64-ucrt-x86_64-riscv64-unknown-elf-gcc
-python scripts/build.py sim
-```
-
-### 选项与兼容入口
-
-- 脚本自动识别 `riscv64-unknown-elf-`、`riscv32-unknown-elf-`、`riscv-none-elf-`。可用 `--prefix` 或 `CROSS_COMPILE` 指定前缀，保留末尾连字符。如果配置了 `GENESIS_WSL`，使用该 Linux 发行版内的前缀。
-- Vivado 可通过 PATH、`GENESIS_VIVADO` 或 `--vivado` 选择。调用旧 Tcl 入口时可通过 `GENESIS_PYTHON` 指定 Python 可执行文件。
-- 旧的 `python3 scripts/sim.py` 和 `vivado -mode batch -source scripts/genesis.tcl -tclargs sim` 仍自动编译固件，前者使用 Icarus，后者使用 XSim。
-- `python3 scripts/rom.py --check` 重新编译并比对本地已有镜像，不改写 `boot.hex`。没有镜像时请先运行任意构建目标。不同版本的编译器可能生成不同指令序列。
+开发和 CI 使用独立的 `scripts/sim.py`。默认运行 Icarus 单元测试和整机仿真，`--unit` 只跑单元测试，无需 GCC，`--xsim` 使用 Vivado XSim 做 RTL 整机仿真。这些测试不会改写上板文件。
 
 ## 固件与外设
 
@@ -76,12 +38,20 @@ python scripts/build.py sim
   键盘寄存器可重复读取，写入后才出队。队列容量 32 字节，满时丢弃无法入队的新按键。
 - `software/terminal/console.c` 负责回显、数字格式化和 32 行环形显存。屏幕显示其中 30 行，滚屏只清空下一行。
 - `software/terminal/main.c` 负责命令解析与小游戏。命令区分大小写，单行最多输入 127 个可打印字符。
-- `build/firmware/` 中的 `genesis.elf`、`genesis.lst`、`genesis.map` 和 `genesis.bin` 分别用于符号调试、检查指令、查看布局与生成镜像。
 - 将新 RTL 文件逐行加入 `rtl/files.f`，路径相对于仓库根目录，统一使用正斜杠并匹配大小写。新增固件 C 文件放在 `software/` 中，脚本会自动发现。
 
 ## 实板验收顺序
 
-将显示器接入 VGA，将键盘接入 USB Host。用 Vivado Hardware Manager 选择 Nexys A7-100T，加载本次构建的比特流。按 CPU RESET 后应出现 `GENESIS` 标题和 `genesis> ` 提示符。
+将显示器接入 VGA，将键盘接入 USB Host，接好 JTAG 并上电。运行 `prog`。若使用 Hardware Manager 手动烧录，只选择 `build/genesis.bit`。配置完成后和按下再松开 CPU RESET 后都应看到以下画面。
+
+```text
+GENESIS   /   RV32I   /   25 MHz   /   Phase 1
+Type help for commands.
+
+genesis>
+```
+
+若首行只有 `Hello World!`，优先核对烧录文件。早期的 `build/build/genesis.bit` 使用 Phase 0 汇编程序，只回显字节，不处理回车和退格。若能看到 `Phase 1` 但无法输入，按住 Shift 检查 LED[0] 亮起、松开后熄灭，帮助区分键盘接收与终端处理问题。
 
 | 操作 | 预期结果 |
 | --- | --- |
@@ -92,7 +62,7 @@ python scripts/build.py sim
 | 输入 `fib 48`、`fib -1` 或 `fib` | 提示范围 0..47，避免无符号 32 位溢出 |
 | 输入 `oops` | 显示 `Unknown Command` |
 | 执行 `echo` 加一段超过首行宽度的文本，再跨行退格 | 自动换行，能退回前一行，不能删除提示符 |
-| 连续回车超过 32 行，然后执行 `clear`、`help` | 滚屏正常，清屏后从第一行重新显示提示，帮助列出命令 |
+| 连续回车超过 32 行，然后执行 `clear`、`help` | 滚屏和清屏后首行提示符均为普通命令行颜色，帮助列出命令 |
 | 执行 `game` | 在 1..32 中寻找种子，根据 Higher 和 Lower 提示在六次内猜中，或用 `quit` 返回 |
 | 再次按 CPU RESET | 恢复开机画面、光标、队列和计时器 |
 
@@ -107,7 +77,10 @@ python scripts/build.py sim
 Windows Vivado 2020.2 XSim 与 WSL Ubuntu Icarus Verilog 12 共用
 `sim/tb_top.v`，成功标志为 `GENESIS PASS`。测试台发出加速的 PS/2 帧，
 检查 C 程序写入的字符、VGA 字模采样、消隐、计时器、按键缓存、滚屏、小游戏和热复位。
-以下资源与时序数字来自 Phase 1，Phase 1.5 调整键盘后须重新实现才能用于上板。初版 Phase 1 的 ROM 使用 2,672 字节。Windows Vivado 完成布局布线，
-LUT 占用 3.66%，BRAM 占用 27.04%，最差建立和保持余量分别为 +8.161 ns 和 +0.030 ns。
+
+`build` 自动运行 `sim/tb_pins.v`。测试台从 PS/2 引脚发送带松键码的编辑序列，根据行场同步从 VGA 引脚核对前六行的文字像素。通过标志为 `GENESIS PINS PASS`。这是布线后网表功能仿真，不包含板外信号延迟。
+
+修复首行配色后的 Phase 1 终端固件使用 2,692 字节 ROM。Windows Vivado 2020.2 完成布局布线，
+最差建立和保持余量分别为 +8.278 ns 和 +0.034 ns。
 时序报告针对已约束路径，未建模外部 I/O 延迟。实板效果、原生 Windows GCC/Icarus、
 Linux Vivado 与远程 CI 仍需分别验证。

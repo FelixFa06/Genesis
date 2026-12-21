@@ -13,8 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
-      - run: python3 scripts/build.py unit
-      - run: python3 scripts/build.py sim
+      - run: python3 scripts/sim.py
       - run: git diff --exit-code
   windows:
     if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/')
@@ -30,7 +29,5 @@ jobs:
             mingw-w64-ucrt-x86_64-python
             mingw-w64-ucrt-x86_64-riscv64-unknown-elf-gcc
       - shell: msys2 {0}
-        run: |
-          python scripts/build.py unit
-          python scripts/build.py sim
+        run: python scripts/sim.py
       - run: git diff --exit-code
