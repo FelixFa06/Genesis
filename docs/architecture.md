@@ -42,6 +42,9 @@ Unmapped reads return zero and unmapped writes are ignored. Keep MMIO accesses
 volatile. The core has no read strobe, so polling the key register has no side
 effects. When full, the FIFO retains its contents and drops new arrivals unless
 a pop frees space in the same cycle. Only ASCII-producing keys enter the FIFO.
+The decoder consumes each valid PS/2 frame immediately. It tracks left and
+right Shift independently and ignores extended make and break sequences.
+The only key queue sits between ASCII conversion and the CPU.
 
 ## Timing and display
 

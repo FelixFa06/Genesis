@@ -1,4 +1,4 @@
-"""Build the freestanding Genesis ROM with native GNU tools or WSL."""
+"""Compile the freestanding RV32I firmware with GNU tools."""
 import argparse
 import os
 from pathlib import Path
@@ -12,18 +12,12 @@ IMAGE = WORK / "boot.hex"
 SIZE = 16 * 1024
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--prefix", default=os.getenv("CROSS_COMPILE"),
-                        help="GNU prefix including the final dash")
-    parser.add_argument("--check", action="store_true",
-                        help="compare with the generated ROM instead of updating it")
-    args = parser.parse_args()
+def build(prefix=None, check=False):
     local = ROOT / "build" / "linux-tools" / "usr" / "bin"
     candidates = ["riscv64-unknown-elf-", "riscv32-unknown-elf-", "riscv-none-elf-"]
     if sys.platform.startswith("linux"):
         candidates.insert(0, str(local / "riscv64-unknown-elf-"))
-    prefix = args.prefix or next((p for p in candidates if shutil.which(p + "gcc")), None)
+    prefix = prefix or next((p for p in candidates if shutil.which(p + "gcc")), None)
     if not prefix:
         sys.exit("Install bare-metal RISC-V GCC and binutils or specify --prefix.")
     if os.path.dirname(prefix):
@@ -52,7 +46,7 @@ def main():
         sys.exit(f"Invalid ROM size: {len(data)}")
     padded = data.ljust(SIZE, b"\0")
     image = "".join(padded[i:i+4][::-1].hex() + "\n" for i in range(0, SIZE, 4))
-    if args.check:
+    if check:
         if not IMAGE.is_file():
             sys.exit("No build/firmware/boot.hex yet. Run scripts/build.py firmware first.")
         if IMAGE.read_text(encoding="ascii") != image:
@@ -65,8 +59,14 @@ def main():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--prefix", default=os.getenv("CROSS_COMPILE"),
+                        help="GNU prefix including the final dash")
+    parser.add_argument("--check", action="store_true",
+                        help="compare with the generated ROM instead of updating it")
+    args = parser.parse_args()
     try:
-        main()
+        build(args.prefix, args.check)
     except subprocess.CalledProcessError as error:
         sys.exit(error.returncode)
     except OSError as error:

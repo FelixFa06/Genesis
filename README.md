@@ -44,12 +44,16 @@ Backspace stops at the prompt. A command line accepts 127 printable characters.
 
 ## Build and test
 
-Run from the repository root with Python 3.8+ and bare-metal RISC-V GCC
-and binutils with RV32I/ILP32 support. The Python scripts use only the
-standard library. All targets compile the C and assembly sources first.
-A failed compile stops the build, even if an old image is present.
+Run from the repository root with Python 3.8+. For a quick local check,
+`unit` needs only Icarus Verilog. It tests RAM, the PS/2 decoder and the
+ASCII FIFO without booting the CPU. Other targets rebuild the firmware
+once with bare-metal GNU RISC-V GCC and binutils (RV32I/ILP32). Compilation
+failures stop the build before simulation or synthesis.
+
+Choose one target for the change you are making.
 
 ```sh
+python3 scripts/build.py unit      # fast RTL checks without RISC-V GCC
 python3 scripts/build.py firmware  # generate build/firmware/boot.hex
 python3 scripts/build.py sim       # compile and run Icarus Verilog
 python3 scripts/build.py xsim      # compile and run Vivado XSim
@@ -73,7 +77,7 @@ The legacy `scripts/sim.py` and `scripts/genesis.tcl` commands also regenerate
 the ROM. The Tcl action `sim` selects XSim. Generated images and per-tool
 copies live under the ignored `build/` directory.
 
-Both simulation paths run the same PS/2-to-VGA testbench. Look for
+The `sim` and `xsim` targets run the same PS/2-to-VGA testbench. Look for
 `GENESIS PASS`. The `build` command checks internal setup and hold timing,
 then writes `build/fpga/genesis.bit`. Use `synth` for synthesis only.
 Select the Nexys A7-100T in Hardware Manager and program it manually.

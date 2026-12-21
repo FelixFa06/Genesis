@@ -1,26 +1,29 @@
-# Run from any directory. Outputs and all relative $readmemh paths live in build/.
+# The Python driver passes a freshly built ROM. Standalone use still rebuilds it.
 set root [file normalize [file join [file dirname [info script]] ..]]
-if {$argc != 1 || [lindex $argv 0] ni {sim synth build}} {
+if {$argc ni {1 2} || [lindex $argv 0] ni {sim synth build}} {
     error "Expected -tclargs sim, synth or build"
 }
 set action [lindex $argv 0]
-# Run from the checkout root so wsl.exe maps the same directory on Windows.
 cd $root
-if {[info exists ::env(GENESIS_PYTHON)]} {
-    set python [list $::env(GENESIS_PYTHON)]
-} elseif {$::tcl_platform(platform) ne "windows"} {
-    set python [list python3]
-} elseif {[info exists ::env(GENESIS_WSL)] || [file isfile build/linux-tools/usr/bin/riscv64-unknown-elf-gcc]} {
-    set distro Ubuntu
-    if {[info exists ::env(GENESIS_WSL)]} { set distro $::env(GENESIS_WSL) }
-    set python [list wsl.exe -d $distro -- python3]
-} elseif {[auto_execok py] ne ""} {
-    set python [list py -3]
+if {$argc == 2} {
+    set image [lindex $argv 1]
 } else {
-    set python [list python]
+    if {[info exists ::env(GENESIS_PYTHON)]} {
+        set python [list $::env(GENESIS_PYTHON)]
+    } elseif {$::tcl_platform(platform) ne "windows"} {
+        set python [list python3]
+    } elseif {[info exists ::env(GENESIS_WSL)] || [file isfile build/linux-tools/usr/bin/riscv64-unknown-elf-gcc]} {
+        set distro Ubuntu
+        if {[info exists ::env(GENESIS_WSL)]} { set distro $::env(GENESIS_WSL) }
+        set python [list wsl.exe -d $distro -- python3]
+    } elseif {[auto_execok py] ne ""} {
+        set python [list py -3]
+    } else {
+        set python [list python]
+    }
+    exec {*}$python -E scripts/build.py firmware >@stdout 2>@stderr
+    set image [file join $root build firmware boot.hex]
 }
-# Do not leak Vivado's embedded Python settings into the build interpreter.
-exec {*}$python -E scripts/build.py firmware >@stdout 2>@stderr
 
 set out [file join $root build [expr {$action eq "build" ? "fpga" : $action}]]
 file mkdir $out
@@ -32,13 +35,11 @@ foreach line [split [read $fd] "\n"] {
     if {$line ne ""} { lappend rtl [file join $root $line] }
 }
 close $fd
-foreach name {vga_font.txt scancode.txt shift_ascii.txt} {
-    file copy -force [file join $root assets $name] .
-}
-file copy -force [file join $root build firmware boot.hex] .
+foreach asset [glob [file join $root assets *.txt]] { file copy -force $asset . }
+file copy -force $image boot.hex
 
 if {$action eq "sim"} {
-    exec xvlog {*}$rtl [file join $root sim tb_top.v] >@stdout 2>@stderr
+    exec xvlog -i [file join $root sim] {*}$rtl [file join $root sim tb_top.v] >@stdout 2>@stderr
     exec xelab -debug typical -timescale 1ns/1ps -s smoke tb_top >@stdout 2>@stderr
     set output [exec xsim smoke -R 2>@1]
     puts $output

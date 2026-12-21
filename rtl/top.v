@@ -15,8 +15,8 @@ module top(
     wire [7:0] ascii;
     wire key_press;
     keyboard keys(.clk(clk), .clrn(~reset), .ps2_clk(PS2_CLK), .ps2_data(PS2_DATA),
-                  .l_shift(LED[0]), .ctrl(LED[1]), .l_alt(LED[2]), .caps(LED[3]),
-                  .key_count(), .cur_key(), .ascii_key(ascii), .key_press(key_press));
+                  .shift(LED[0]), .ctrl(LED[1]), .alt(LED[2]), .caps(LED[3]),
+                  .ascii_key(ascii), .key_press(key_press));
 
     wire [9:0] x, y;
     wire [11:0] rgb;

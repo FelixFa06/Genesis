@@ -2,17 +2,20 @@
 
 ## 统一构建入口
 
-在仓库根目录使用 `scripts/build.py`。每个目标都可以独立执行。每次仿真、综合和完整构建都会先重新编译固件，覆盖 C 源文件、头文件、汇编和链接脚本的变化。编译失败会终止本次操作。
+统一入口为 `scripts/build.py`。每次按改动范围选一个目标即可。改键盘、FIFO 或 RAM 时先跑 `unit`，改终端命令或 MMIO 时跑一次 `sim`。重大变更或里程碑再做双平台回归。准备上板时用 `build`。
+
+除 `unit` 外，每个目标在启动下游工具前自动重编一次固件。编译失败时立即停止，旧镜像不会用于本次构建。
 
 | 目标 | 操作 | 主要输出 |
 | --- | --- | --- |
+| `unit` | Icarus 测键盘、FIFO、RAM，不启动 CPU，不依赖 GCC | `build/unit/` |
 | `firmware` | 编译并链接 RV32I 固件 | `build/firmware/boot.hex` |
 | `sim` | Icarus Verilog 仿真 | `build/icarus/` |
 | `xsim` | Vivado XSim 仿真 | `build/sim/` |
 | `synth` | Vivado 综合 | `build/synth/utilization_synth.rpt` |
 | `build` | Vivado 综合、实现、时序检查并生成比特流 | `build/fpga/genesis.bit` |
 
-`boot.hex` 由本机生成，Git 忽略整个 `build/`。各工具会复制最新的镜像到自己的工作目录，供 Verilog 的 `$readmemh` 读取。两套仿真都应输出 `GENESIS PASS`。构建不会自动烧录开发板。
+`boot.hex` 由本机生成，Git 忽略整个 `build/`。系统级目标会复制最新的镜像到自己的工作目录，供 Verilog 的 `$readmemh` 读取。各测试通过时均输出 `GENESIS PASS`。构建不会自动烧录开发板。
 
 ## 当前 Windows 电脑
 
@@ -25,6 +28,7 @@ $python = "$tools\tps\win64\python-3.8.3\python.exe"
 $env:GENESIS_VIVADO = "$tools\bin\vivado.bat"
 $env:GENESIS_WSL = 'Ubuntu'
 
+& $python scripts/build.py unit
 & $python scripts/build.py firmware
 & $python scripts/build.py sim
 & $python scripts/build.py xsim
@@ -41,8 +45,8 @@ $env:GENESIS_WSL = 'Ubuntu'
 ```sh
 sudo apt-get update
 sudo apt-get install python3 iverilog gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
+python3 scripts/build.py unit
 python3 scripts/build.py sim
-python3 scripts/rom.py --check
 ```
 
 Linux 下使用 Vivado 时，安装 Artix-7 支持并先加载安装目录中的 `settings64.sh`，再运行 `python3 scripts/build.py xsim`、`synth` 或 `build`。仅使用 Windows Vivado 时，从 Windows Python 调用这些目标。
@@ -91,12 +95,18 @@ python scripts/build.py sim
 | 执行 `game` | 在 1..32 中寻找种子，根据 Higher 和 Lower 提示在六次内猜中，或用 `quit` 返回 |
 | 再次按 CPU RESET | 恢复开机画面、光标、队列和计时器 |
 
+## 测试边界与持续集成
+
+- `sim/tb_units.v` 单独检查 RAM 字节写使能、符号扩展、错误奇偶校验、左右 Shift、Caps Lock 和 FIFO 满载回绕。
+- `sim/tb_top.v` 运行完整固件。两套测试共享 `sim/ps2_tasks.vh`。终端按预期光标位置推进，超时会显示 PC、当前光标和目标位置。修改提示符或命令输出行数时同步更新断言。
+- 普通代码推送运行 Linux CI。拉取请求、标签推送和手动触发增加 Windows CI。仅修改 Markdown 的普通推送和拉取请求跳过仿真。
+
 ## 验证边界
 
-Windows Vivado 2020.2 XSim 与 WSL Ubuntu Icarus Verilog 12 均运行同一套
+Windows Vivado 2020.2 XSim 与 WSL Ubuntu Icarus Verilog 12 共用
 `sim/tb_top.v`，成功标志为 `GENESIS PASS`。测试台发出加速的 PS/2 帧，
 检查 C 程序写入的字符、VGA 字模采样、消隐、计时器、按键缓存、滚屏、小游戏和热复位。
-初版 Phase 1 的 ROM 使用 2,672 字节。Windows Vivado 完成布局布线，
+以下资源与时序数字来自 Phase 1，Phase 1.5 调整键盘后须重新实现才能用于上板。初版 Phase 1 的 ROM 使用 2,672 字节。Windows Vivado 完成布局布线，
 LUT 占用 3.66%，BRAM 占用 27.04%，最差建立和保持余量分别为 +8.161 ns 和 +0.030 ns。
 时序报告针对已约束路径，未建模外部 I/O 延迟。实板效果、原生 Windows GCC/Icarus、
 Linux Vivado 与远程 CI 仍需分别验证。
