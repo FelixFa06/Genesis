@@ -8,9 +8,10 @@ module keyboard(
     output reg key_press
 );
     wire [7:0] code;
-    wire valid;
+    wire valid, frame_error;
     ps2_receiver receiver(.clk(clk), .clrn(clrn), .ps2_clk(ps2_clk),
-                          .ps2_data(ps2_data), .code(code), .valid(valid));
+                          .ps2_data(ps2_data), .code(code), .valid(valid),
+                          .frame_error(frame_error));
 
     reg extended, released, left_shift, right_shift, caps_down;
     assign shift = left_shift | right_shift;
@@ -39,13 +40,20 @@ module keyboard(
             alt <= 0;
             caps <= 0;
             caps_down <= 0;
+        end else if (frame_error) begin
+            // Never apply a broken key's E0/F0 prefix to the next key.
+            extended <= 0;
+            released <= 0;
         end else if (valid) begin
             case (code)
                 8'he0: extended <= 1;
                 8'hf0: released <= 1;
                 default: begin
-                    // Ignore the entire E0 [F0] code, including fake Shift.
-                    if (!extended) begin
+                    // Keypad Enter (E0 5A) shares the main Enter mapping.
+                    // Ignore other extended codes, including fake Shift.
+                    if (extended) begin
+                        make <= !released && code == 8'h5a;
+                    end else begin
                         case (code)
                             8'h12: left_shift <= !released;
                             8'h59: right_shift <= !released;
@@ -69,27 +77,44 @@ endmodule
 module ps2_receiver(
     input clk, clrn, ps2_clk, ps2_data,
     output reg [7:0] code,
-    output reg valid
+    output reg valid, frame_error
 );
     (* ASYNC_REG = "TRUE" *) reg [2:0] clock_sync = 3'b111;
     (* ASYNC_REG = "TRUE" *) reg [1:0] data_sync = 2'b11;
     reg [9:0] frame;
     reg [3:0] count;
+    reg [14:0] idle;
+    wire good_frame = !frame[0] && (^frame[9:1]) && data_sync[1];
     always @(posedge clk) begin
         clock_sync <= {clock_sync[1:0], ps2_clk};
         data_sync <= {data_sync[0], ps2_data};
         valid <= 0;
+        frame_error <= 0;
         if (!clrn) begin
             count <= 0;
+            idle <= 0;
         end else if (clock_sync[2:1] == 2'b10) begin
-            if (count == 10) begin
+            idle <= 0;
+            if (count == 0 && data_sync[1]) begin
+                // Ignore a falling edge while the data line is idle.
+                frame_error <= 1;
+            end else if (count == 10) begin
                 // Start bit, eight data bits LSB first, odd parity, stop bit.
-                valid <= !frame[0] && (^frame[9:1]) && data_sync[1];
+                valid <= good_frame;
+                frame_error <= !good_frame;
                 code <= frame[8:1];
                 count <= 0;
             end else begin
                 frame[count] <= data_sync[1];
                 count <= count + 1'b1;
+            end
+        end else if (count != 0) begin
+            // A reset or a lost edge can leave a partial frame. Allow
+            // 32768 clocks (1.31 ms at 25 MHz) between falling edges.
+            idle <= idle + 1'b1;
+            if (&idle) begin
+                count <= 0;
+                frame_error <= 1;
             end
         end
     end

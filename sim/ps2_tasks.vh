@@ -1,9 +1,10 @@
-// Accelerated PS/2 transmission, still allowing four SoC clocks per half bit.
+// Default to accelerated frames. The receiver test also runs at 12.5 kHz.
+integer half_bit_ns = 160;
 task tx_bit(input value);
     begin
         ps2_data = value;
-        #160 ps2_clk = 0;
-        #160 ps2_clk = 1;
+        #(half_bit_ns) ps2_clk = 0;
+        #(half_bit_ns) ps2_clk = 1;
     end
 endtask
 

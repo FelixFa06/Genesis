@@ -81,6 +81,27 @@ module tb_units;
         if (head !== 0) $fatal(1, "unexpected key");
         $display("PASS parity, extended releases, both Shifts and Caps Lock");
 
+        half_bit_ns = 40000;
+        send(8'h5a); consume(8'h0d);
+        send(8'hf0); send(8'h5a);
+        send(8'h66); consume(8'h08);
+        send(8'hf0); send(8'h66);
+        half_bit_ns = 160;
+        send(8'he0); send(8'h5a); consume(8'h0d);
+        send(8'he0); send(8'hf0); send(8'h5a);
+        if (head !== 0) $fatal(1, "key release generated input");
+
+        // A corrupt break or interrupted extended sequence must not
+        // swallow the first real key after the line returns to idle.
+        send(8'hf0); frame(8'h1c, 1);
+        send(8'h5a); consume(8'h0d);
+        send(8'he0); tx_bit(0); tx_bit(1);
+        repeat (33000) @(posedge clk);
+        tx_bit(1);
+        send(8'h66); consume(8'h08);
+        if (head !== 0) $fatal(1, "unexpected input after partial frame");
+        $display("PASS 12.5 kHz Enter/Backspace, keypad Enter and frame recovery");
+
         repeat (32) send(8'h1c);
         send(8'h32);
         consume("a");

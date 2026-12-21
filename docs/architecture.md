@@ -43,7 +43,10 @@ volatile. The core has no read strobe, so polling the key register has no side
 effects. When full, the FIFO retains its contents and drops new arrivals unless
 a pop frees space in the same cycle. Only ASCII-producing keys enter the FIFO.
 The decoder consumes each valid PS/2 frame immediately. It tracks left and
-right Shift independently and ignores extended make and break sequences.
+right Shift independently. Enter (5A) and keypad Enter (E0 5A) produce
+CR (0x0D). Backspace (66) produces BS (0x08). Releases and other extended
+keys produce no text. The receiver discards a partial frame after 32,768
+idle clocks (about 1.31 ms). Frame errors clear pending E0/F0 prefixes.
 The only key queue sits between ASCII conversion and the CPU.
 
 ## Timing and display

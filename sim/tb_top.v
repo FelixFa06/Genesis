@@ -126,13 +126,22 @@ module tb_top;
         end
         $display("PASS C startup, prompt, VGA glyph and blanking");
 
-        send(8'h66);
-        type_text("hellx"); send(8'h66); type_text("o");
+        send(8'h66); send(8'hf0); send(8'h66);
+        type_text("hellx"); await_cursor(3, 14);
+        check_text(3, 0, "genesis> hellx");
+        send(8'h66); send(8'hf0); send(8'h66);
+        await_cursor(3, 13);
+        check_text(3, 0, "genesis> hell ");
+        type_text("o");
         send(8'hf0); send(8'h44);
-        enter(5);
+        send(8'h5a); send(8'hf0); send(8'h5a);
+        await_cursor(5, 9);
         check_text(3, 0, "genesis> hello ");
         check_text(4, 0, "Hello World!");
-        type_text("fib 12"); enter(7);
+        type_text("fib 12");
+        send(8'he0); send(8'h5a);
+        send(8'he0); send(8'hf0); send(8'h5a);
+        await_cursor(7, 9);
         check_text(6, 0, "144 ");
         type_text("fib 0"); enter(9);
         check_text(8, 0, "0 ");
