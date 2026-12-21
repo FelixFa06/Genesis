@@ -15,7 +15,7 @@ over 640 × 480 VGA. A 32-byte ASCII queue holds incoming keys while the CPU
 is busy. Hardware graphics, gravity and ecosystem simulation are future work.
 
 ```text
-GENESIS   /   RV32I   /   25 MHz
+GENESIS   /   RV32I   /   25 MHz   /   Phase 1
 Type help for commands.
 
 genesis> hello

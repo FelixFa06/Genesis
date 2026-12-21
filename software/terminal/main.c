@@ -98,7 +98,7 @@ int main(void) {
     char line[128];
     console_clear();
     ROW_BASE = ROW_TITLE;
-    console_print("GENESIS   /   RV32I   /   25 MHz\n");
+    console_print("GENESIS   /   RV32I   /   25 MHz   /   Phase 1\n");
     console_print("Type help for commands.\n\n");
     for (;;) {
         console_print("genesis> ");

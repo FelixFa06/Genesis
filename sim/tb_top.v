@@ -1,6 +1,7 @@
 `timescale 1ns/1ps
 module tb_top;
-    reg clk = 0, reset_n = 0;
+    // Cold boot must work even if CPU RESET is never pressed.
+    reg clk = 0, reset_n = 1;
     reg ps2_clk = 1, ps2_data = 1;
     wire [3:0] r, g, b, led;
     wire hs, vs;
@@ -109,9 +110,9 @@ module tb_top;
     reg [7:0] digit;
     initial begin
         $readmemh("scancode.txt", codes);
-        #500 reset_n = 1;
         await_cursor(3, 9);
-        check_text(0, 0, "GENESIS");
+        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 1");
+        check_text(1, 0, "Type help for commands.");
         check_text(3, 0, "genesis> ");
         check_cell(2239, " ");
         wait (dut.video.valid && dut.x == 3 && dut.y == 2);
