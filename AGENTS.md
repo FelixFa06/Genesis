@@ -20,6 +20,12 @@
 - Windows 和 Linux 共用 Python 标准库与 Vivado Tcl。路径相对仓库根目录，注意大小写，避免将个人安装路径写入脚本。构建产物不提交。`build/linux-tools/` 可能含本地工具链，清理时保留它。
 - 项目尚未公开发布。发布前核实课程代码、字模和约束的许可，详见 [来源](docs/origins.md)。
 
+## Git 提交规范
+
+- 采用 Conventional Commits，标题写成 `type(scope): summary`。用简短的英文祈使句说明改动，末尾不加句号。例如 `fix(vga): restore prompt color after clear`。
+- 按实际目的选择 `feat`、`fix`、`refactor`、`test`、`build`、`ci` 或 `docs` 等类型。范围使用模块名，跨模块时可省略。破坏兼容性的变更用 `!` 标记，并在 `BREAKING CHANGE:` 页脚说明迁移方式。
+- 每次提交聚焦一个目的，相关测试和文档一起提交。提交前检查暂存差异和 `git diff --cached --check`，避免混入无关改动或生成文件。
+
 ## 开发和验证
 
 从仓库根目录运行 `python3 scripts/build.py build|prog|clean`。唯一上板文件为 `build/genesis.bit`。`prog` 会通过 JTAG 配置实板。开发测试独立使用 `python3 scripts/sim.py`，Windows 和 Linux 用法见 [中文指南](docs/development.md)。
