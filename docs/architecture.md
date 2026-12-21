@@ -34,7 +34,7 @@ The original 1 KiB instruction image is incompatible with these interfaces.
 | `0x8000_0000–0x8001_FFFF` | R/W | 128 KiB RAM. Use naturally aligned little-endian loads and stores |
 | `0x1000_0000` | LW / SW | Bit 8 valid, bits 7:0 ASCII. A word store pops one key |
 | `0x1000_0004` | LW | Unsigned uptime in ms, one tick per 25,000 SoC clocks |
-| `0x1000_0008` | SW | Physical row at the top of the screen, modulo 32 |
+| `0x1000_0008` | SW | Bits 4:0 select the top physical row. Bit 5 highlights the first visible row in gold |
 | `0x1000_000C` | SW | Physical cell index for a blinking underline, 0xFFF hides it |
 | `0x2000_0000–0x2000_08BF` | SB | 32 × 70 character cells, byte per cell |
 
@@ -60,6 +60,9 @@ addressed by ASCII code and pixel row. The CPU addresses a visible cell as
 `((base + row) % 32) * 70 + column`. On scroll it blanks the incoming row
 and advances the base. The VGA reader consumes 30 consecutive physical rows
 with wraparound. The last ten pixels of each line retain the background.
+Firmware sets bit 5 only for the startup banner. Clearing the screen or
+scrolling writes just the row index, restoring the regular text color even
+when the ring wraps back to row zero.
 
 ## Phase 2 boundary
 

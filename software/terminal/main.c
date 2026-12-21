@@ -97,6 +97,7 @@ static void execute(char *line) {
 int main(void) {
     char line[128];
     console_clear();
+    ROW_BASE = ROW_TITLE;
     console_print("GENESIS   /   RV32I   /   25 MHz\n");
     console_print("Type help for commands.\n\n");
     for (;;) {

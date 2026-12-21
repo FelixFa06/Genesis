@@ -74,6 +74,19 @@ module tb_top;
         end
     endtask
 
+    task check_top_prompt;
+        begin
+            check_text(0, 0, "genesis> ");
+            // Sample an ink pixel of the lowercase g on the VGA pins.
+            wait (dut.video.valid && dut.x == 3 && dut.y == 5);
+            #1;
+            if ({r,g,b} !== 12'h9ed) begin
+                $display("FAIL top prompt expected 9ed, got %h", {r,g,b});
+                $finish;
+            end
+        end
+    endtask
+
     reg [31:0] sampled_ms;
     always @(negedge dut.clk)
         if (dut.soc.time_sel && !dut.soc.we)
@@ -169,6 +182,8 @@ module tb_top;
         check_text(0, 0, "genesis> hello ");
         check_text(1, 0, "Hello World!");
         check_text(24, 0, "                ");
+        check_top_prompt();
+        $display("PASS normal prompt color after clear");
         // Scroll through a full ring, then preserve the last result on screen.
         for (k = 3; k <= 62; k = k + 1) enter(k);
         type_text("fib 10"); enter(64);
@@ -201,12 +216,16 @@ module tb_top;
         check_text(13, 0, "A sprout! Tries: 1");
         check_text(14, 0, "genesis> ");
         $display("PASS warm reset, help, argument validation, seed game win");
+        // Scroll the startup prompt from row 3 to the top without clearing.
+        for (k = 15; k <= 32; k = k + 1) enter(k);
+        check_top_prompt();
+        $display("PASS normal prompt color after scrolling the title away");
         $display("GENESIS PASS");
         $finish;
     end
 
     initial begin
-        #40000000;
+        #50000000;
         $display("FAIL timeout pc=%h cursor=%d expected=%d", dut.soc.pc, dut.soc.cursor, target_cursor);
         $finish;
     end

@@ -7,6 +7,7 @@
 #define KEY_DATA    MMIO32(0x10000000u)
 #define UPTIME_MS   MMIO32(0x10000004u)
 #define ROW_BASE    MMIO32(0x10000008u)
+#define ROW_TITLE   (1u << 5)  // Highlight the first visible row until clear or scroll.
 #define CURSOR      MMIO32(0x1000000cu)
 #define TEXT        ((volatile uint8_t *)0x20000000u)
 #define COLS        70u

@@ -35,19 +35,24 @@ module genesis_soc(
     reg [14:0] sub_ms;
     reg [31:0] uptime;
     reg [4:0] row_base;
+    reg title_visible;
     reg [11:0] cursor;
     always @(posedge wclk) begin
         if (reset) begin
             sub_ms <= 0;
             uptime <= 0;
             row_base <= 0;
+            title_visible <= 0;
             cursor <= 12'hfff;
         end else begin
             if (sub_ms == 24999) begin
                 sub_ms <= 0;
                 uptime <= uptime + 1'b1;
             end else sub_ms <= sub_ms + 1'b1;
-            if (sw && addr == 32'h1000_0008) row_base <= wdata[4:0];
+            if (sw && addr == 32'h1000_0008) begin
+                row_base <= wdata[4:0];
+                title_visible <= wdata[5];
+            end
             if (sw && addr == 32'h1000_000c) cursor <= wdata[11:0];
         end
     end
@@ -56,6 +61,7 @@ module genesis_soc(
 
     text_layer text_out(.clk(wclk), .we(we && text_sel && op == 3'b000),
                         .waddr(addr[11:0]), .wdata(wdata[7:0]),
-                        .row_base(row_base), .cursor(cursor), .blink(!uptime[9]),
+                        .row_base(row_base), .title_visible(title_visible),
+                        .cursor(cursor), .blink(!uptime[9]),
                         .x(x), .y(y), .rgb(rgb));
 endmodule
