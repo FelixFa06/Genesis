@@ -222,23 +222,32 @@ module tb_top;
         if (dut.soc.cursor !== 219 || dut.soc.key !== 0 || led !== 0) begin
             $display("FAIL warm reset"); $finish;
         end
-        type_text("help"); enter(6);
-        check_text(4, 0, "hello  time  fib n  echo text  clear  game  help");
-        type_text("  fib   7 "); enter(8);
-        check_text(7, 0, "13 ");
-        type_text("fib -1"); enter(10);
-        check_text(9, 0, "Usage: fib n (0..47)");
-        type_text("game"); send(8'h5a); await_cursor(12, 6);
-        check_text(12, 0, "plot> ");
+        type_text("help"); enter(13);
+        check_text(4, 0, "hello ");
+        check_text(5, 0, "time ");
+        check_text(6, 0, "fib n ");
+        check_text(7, 0, "echo text ");
+        check_text(8, 0, "clear ");
+        check_text(9, 0, "game ");
+        check_text(10, 0, "demo ");
+        check_text(11, 0, "create [text] ");
+        check_text(12, 0, "help ");
+        check_text(13, 0, "genesis> ");
+        type_text("  fib   7 "); enter(15);
+        check_text(14, 0, "13 ");
+        type_text("fib -1"); enter(17);
+        check_text(16, 0, "Usage: fib n (0..47)");
+        type_text("game"); send(8'h5a); await_cursor(19, 6);
+        check_text(19, 0, "plot> ");
         // Choose the correct plot from the timer value captured when game started.
         idx = (sampled_ms % 32) + 1;
         if (idx >= 10) type_text(8'd48 + idx / 10);
-        type_text(8'd48 + idx % 10); enter(14);
-        check_text(13, 0, "A sprout! Tries: 1");
-        check_text(14, 0, "genesis> ");
+        type_text(8'd48 + idx % 10); enter(21);
+        check_text(20, 0, "A sprout! Tries: 1");
+        check_text(21, 0, "genesis> ");
         $display("PASS warm reset, help, argument validation, seed game win");
         // Scroll the startup prompt from row 3 to the top without clearing.
-        for (k = 15; k <= 32; k = k + 1) enter(k);
+        for (k = 22; k <= 32; k = k + 1) enter(k);
         check_top_prompt();
         $display("PASS normal prompt color after scrolling the title away");
 

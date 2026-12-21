@@ -92,8 +92,15 @@ static void execute(char *line) {
     else if (equal(cmd, "demo")) show_landscape();
     else if (equal(cmd, "create")) show_words(*arg ? arg : "Hello World!");
     else if (equal(cmd, "help")) {
-        console_print("hello  time  fib n  echo text  clear  game  help  demo  create text\n");
-        console_print("time = uptime in ms | fib: 0..47 | game: find the seed\n");
+        console_print("hello\n"
+                      "time\n"
+                      "fib n\n"
+                      "echo text\n"
+                      "clear\n"
+                      "game\n"
+                      "demo\n"
+                      "create [text]\n"
+                      "help\n");
     } else console_print("Unknown Command\n");
 }
 
