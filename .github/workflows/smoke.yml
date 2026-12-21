@@ -8,11 +8,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y iverilog gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
-      # Test a fresh C build. GCC versions can generate different valid images.
-      - run: python3 scripts/rom.py
+      - run: python3 scripts/build.py sim
       - run: python3 scripts/rom.py --check
-      - run: python3 scripts/sim.py
-  # This job exercises the checked-in image without a cross compiler.
+      - run: git diff --exit-code
   windows:
     runs-on: windows-latest
     steps:
@@ -21,6 +19,10 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: mingw-w64-ucrt-x86_64-iverilog mingw-w64-ucrt-x86_64-python
+          install: >-
+            mingw-w64-ucrt-x86_64-iverilog
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-riscv64-unknown-elf-gcc
       - shell: msys2 {0}
-        run: python scripts/sim.py
+        run: python scripts/build.py sim
+      - run: git diff --exit-code

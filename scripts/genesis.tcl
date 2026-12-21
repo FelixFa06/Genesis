@@ -4,6 +4,24 @@ if {$argc != 1 || [lindex $argv 0] ni {sim synth build}} {
     error "Expected -tclargs sim, synth or build"
 }
 set action [lindex $argv 0]
+# Run from the checkout root so wsl.exe maps the same directory on Windows.
+cd $root
+if {[info exists ::env(GENESIS_PYTHON)]} {
+    set python [list $::env(GENESIS_PYTHON)]
+} elseif {$::tcl_platform(platform) ne "windows"} {
+    set python [list python3]
+} elseif {[info exists ::env(GENESIS_WSL)] || [file isfile build/linux-tools/usr/bin/riscv64-unknown-elf-gcc]} {
+    set distro Ubuntu
+    if {[info exists ::env(GENESIS_WSL)]} { set distro $::env(GENESIS_WSL) }
+    set python [list wsl.exe -d $distro -- python3]
+} elseif {[auto_execok py] ne ""} {
+    set python [list py -3]
+} else {
+    set python [list python]
+}
+# Do not leak Vivado's embedded Python settings into the build interpreter.
+exec {*}$python -E scripts/build.py firmware >@stdout 2>@stderr
+
 set out [file join $root build [expr {$action eq "build" ? "fpga" : $action}]]
 file mkdir $out
 cd $out
@@ -17,7 +35,7 @@ close $fd
 foreach name {vga_font.txt scancode.txt shift_ascii.txt} {
     file copy -force [file join $root assets $name] .
 }
-file copy -force [file join $root software boot boot.hex] .
+file copy -force [file join $root build firmware boot.hex] .
 
 if {$action eq "sim"} {
     exec xvlog {*}$rtl [file join $root sim tb_top.v] >@stdout 2>@stderr

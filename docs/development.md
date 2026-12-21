@@ -1,25 +1,38 @@
 # Genesis Phase 1 开发与验收
 
+## 统一构建入口
+
+在仓库根目录使用 `scripts/build.py`。每个目标都可以独立执行。每次仿真、综合和完整构建都会先重新编译固件，覆盖 C 源文件、头文件、汇编和链接脚本的变化。编译失败会终止本次操作。
+
+| 目标 | 操作 | 主要输出 |
+| --- | --- | --- |
+| `firmware` | 编译并链接 RV32I 固件 | `build/firmware/boot.hex` |
+| `sim` | Icarus Verilog 仿真 | `build/icarus/` |
+| `xsim` | Vivado XSim 仿真 | `build/sim/` |
+| `synth` | Vivado 综合 | `build/synth/utilization_synth.rpt` |
+| `build` | Vivado 综合、实现、时序检查并生成比特流 | `build/fpga/genesis.bit` |
+
+`boot.hex` 由本机生成，Git 忽略整个 `build/`。各工具会复制最新的镜像到自己的工作目录，供 Verilog 的 `$readmemh` 读取。两套仿真都应输出 `GENESIS PASS`。构建不会自动烧录开发板。
+
 ## 当前 Windows 电脑
 
-当前工作区的 Ubuntu 裸机 GCC 14.2、binutils 和 Icarus Verilog 12 已解压在
-`build/linux-tools/usr`。Windows Vivado 2020.2 直接使用同一份工程。
-在 PowerShell 中从仓库根目录执行以下命令。若上一步返回非零退出码，先检查错误，避免使用旧镜像。
+本机的 Windows Vivado 2020.2 自带 Python 3.8。Ubuntu GCC 和 Icarus 已解压在 `build/linux-tools/usr`。在 PowerShell 中设置以下会话变量，然后按需任选一个目标。
 
 ```powershell
 Set-Location E:\Genesis
-wsl.exe -d Ubuntu -- python3 scripts/rom.py
-wsl.exe -d Ubuntu -- python3 scripts/sim.py
+$tools = 'D:\Xilinx\Vivado\2020.2'
+$python = "$tools\tps\win64\python-3.8.3\python.exe"
+$env:GENESIS_VIVADO = "$tools\bin\vivado.bat"
+$env:GENESIS_WSL = 'Ubuntu'
 
-$vivado = 'D:\Xilinx\Vivado\2020.2\bin\vivado.bat'
-& $vivado -mode batch -nojournal -nolog -source scripts/genesis.tcl -tclargs sim
-& $vivado -mode batch -nojournal -nolog -source scripts/genesis.tcl -tclargs build
+& $python scripts/build.py firmware
+& $python scripts/build.py sim
+& $python scripts/build.py xsim
+& $python scripts/build.py synth
+& $python scripts/build.py build
 ```
 
-- 修改 C、头文件、启动汇编或链接脚本后，**先运行第一条编译命令**。Vivado 与 Icarus 都读取 `software/boot/boot.hex`。
-- 运行 `wsl.exe -d Ubuntu -- python3 scripts/rom.py --check` 可以重编译并比对当前镜像，不会改写它。同一编译器可复现，不同版本可能产生不同指令序列。
-- `build/linux-tools/` 只在本机存在，清理整个 build 目录也会移除工具。恢复方法见下方 Ubuntu 安装步骤。若保留这些工具，按需清理 `build/firmware`、`build/icarus`、`build/sim` 和 `build/fpga` 即可。
-- 完整构建成功后，使用 [genesis.bit](../build/fpga/genesis.bit)。构建不会写入开发板。仅查看资源估算可以将 Tcl 参数改成 `synth`。
+若要保留本地解压的工具链，请勿清空整个 `build/` 目录。也可按下文在 WSL 内安装工具。Windows 入口在发现本地 Linux 工具链且未指定交叉编译器时会自动使用 Ubuntu。显式设置 `GENESIS_WSL` 可选择发行版，Vivado 仍运行在 Windows。
 
 ## 在新环境安装
 
@@ -28,32 +41,27 @@ $vivado = 'D:\Xilinx\Vivado\2020.2\bin\vivado.bat'
 ```sh
 sudo apt-get update
 sudo apt-get install python3 iverilog gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf
-python3 scripts/rom.py
-python3 scripts/sim.py
+python3 scripts/build.py sim
+python3 scripts/rom.py --check
 ```
 
-Linux Vivado 需要安装 Artix-7 支持。先加载安装目录中的 `settings64.sh`，再运行以下命令。
-
-```sh
-vivado -mode batch -nojournal -nolog -source scripts/genesis.tcl -tclargs sim
-vivado -mode batch -nojournal -nolog -source scripts/genesis.tcl -tclargs build
-```
+Linux 下使用 Vivado 时，安装 Artix-7 支持并先加载安装目录中的 `settings64.sh`，再运行 `python3 scripts/build.py xsim`、`synth` 或 `build`。仅使用 Windows Vivado 时，从 Windows Python 调用这些目标。
 
 ### Windows 原生
 
-安装 Python 3.9+、Icarus Verilog 和带 RV32I/ILP32 multilib 的 GNU RISC-V 裸机工具链，
-将 `iverilog.exe`、`vvp.exe`、交叉编译器和配套 binutils 加入 PATH。
-可以在 PowerShell 中使用以下命令。
+安装 Python 3.8+、Icarus Verilog 和带 RV32I/ILP32 multilib 的 GNU RISC-V 裸机工具链。将工具加入 PATH，在 PowerShell 中执行 `py -3 scripts/build.py sim`。若使用 MSYS2 UCRT64，可在其终端内运行以下命令。
 
-```powershell
-py -3 scripts/rom.py
-py -3 scripts/sim.py
+```sh
+pacman -S --needed mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-iverilog mingw-w64-ucrt-x86_64-riscv64-unknown-elf-gcc
+python scripts/build.py sim
 ```
 
-脚本自动识别 `riscv64-unknown-elf-`、`riscv32-unknown-elf-`、`riscv-none-elf-`，
-也可以通过 `--prefix` 或 `CROSS_COMPILE` 指定工具链前缀，保留最后一个连字符。
-用 Vivado 命令提示符调用与 Linux 相同的 Tcl 命令，或者修改上方 PowerShell 示例的安装路径。
-仅运行现有固件时不需要交叉编译器。
+### 选项与兼容入口
+
+- 脚本自动识别 `riscv64-unknown-elf-`、`riscv32-unknown-elf-`、`riscv-none-elf-`。可用 `--prefix` 或 `CROSS_COMPILE` 指定前缀，保留末尾连字符。如果配置了 `GENESIS_WSL`，使用该 Linux 发行版内的前缀。
+- Vivado 可通过 PATH、`GENESIS_VIVADO` 或 `--vivado` 选择。调用旧 Tcl 入口时可通过 `GENESIS_PYTHON` 指定 Python 可执行文件。
+- 旧的 `python3 scripts/sim.py` 和 `vivado -mode batch -source scripts/genesis.tcl -tclargs sim` 仍自动编译固件，前者使用 Icarus，后者使用 XSim。
+- `python3 scripts/rom.py --check` 重新编译并比对本地已有镜像，不改写 `boot.hex`。没有镜像时请先运行任意构建目标。不同版本的编译器可能生成不同指令序列。
 
 ## 固件与外设
 

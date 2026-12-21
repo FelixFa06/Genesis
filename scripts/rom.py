@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build" / "firmware"
-IMAGE = ROOT / "software" / "boot" / "boot.hex"
+IMAGE = WORK / "boot.hex"
 SIZE = 16 * 1024
 
 
@@ -17,7 +17,7 @@ def main():
     parser.add_argument("--prefix", default=os.getenv("CROSS_COMPILE"),
                         help="GNU prefix including the final dash")
     parser.add_argument("--check", action="store_true",
-                        help="compare with the tracked ROM instead of updating it")
+                        help="compare with the generated ROM instead of updating it")
     args = parser.parse_args()
     local = ROOT / "build" / "linux-tools" / "usr" / "bin"
     candidates = ["riscv64-unknown-elf-", "riscv32-unknown-elf-", "riscv-none-elf-"]
@@ -30,6 +30,7 @@ def main():
         prefix = os.path.abspath(prefix)
 
     WORK.mkdir(parents=True, exist_ok=True)
+
     def run(tool, *argv, **kwargs):
         subprocess.run([prefix + tool, *argv], cwd=WORK, check=True, **kwargs)
 
@@ -52,12 +53,21 @@ def main():
     padded = data.ljust(SIZE, b"\0")
     image = "".join(padded[i:i+4][::-1].hex() + "\n" for i in range(0, SIZE, 4))
     if args.check:
+        if not IMAGE.is_file():
+            sys.exit("No build/firmware/boot.hex yet. Run scripts/build.py firmware first.")
         if IMAGE.read_text(encoding="ascii") != image:
             sys.exit("ROM differs. Check toolchain version or rebuild with scripts/rom.py.")
     else:
-        IMAGE.write_bytes(image.encode("ascii"))
-    print(f"Genesis RV32I ROM: {len(data)} / {SIZE} bytes")
+        temp = IMAGE.with_suffix(".hex.tmp")
+        temp.write_bytes(image.encode("ascii"))
+        temp.replace(IMAGE)
+    print(f"Genesis RV32I ROM: {len(data)} / {SIZE} bytes ({IMAGE.relative_to(ROOT)})")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(error.returncode)
+    except OSError as error:
+        sys.exit(str(error))

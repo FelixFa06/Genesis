@@ -44,30 +44,34 @@ Backspace stops at the prompt. A command line accepts 127 printable characters.
 
 ## Build and test
 
-Run from the repository root. The checked-in `software/boot/boot.hex` is enough
-for simulation and FPGA implementation. After changing any firmware source,
-**rebuild the ROM before running either simulator or Vivado**.
-
-With Python 3.9+, bare-metal GNU RISC-V GCC and binutils (RV32I/ILP32 multilib),
-and Icarus Verilog on PATH:
+Run from the repository root with Python 3.8+ and bare-metal RISC-V GCC
+and binutils with RV32I/ILP32 support. The Python scripts use only the
+standard library. All targets compile the C and assembly sources first.
+A failed compile stops the build, even if an old image is present.
 
 ```sh
-python3 scripts/rom.py
-python3 scripts/sim.py
+python3 scripts/build.py firmware  # generate build/firmware/boot.hex
+python3 scripts/build.py sim       # compile and run Icarus Verilog
+python3 scripts/build.py xsim      # compile and run Vivado XSim
+python3 scripts/build.py synth     # Vivado synthesis only
+python3 scripts/build.py build     # Vivado through bitstream
 ```
 
-On Windows use `py -3` for native tools, or run both commands through
-`wsl.exe -d Ubuntu --`. The Python tools only use the standard library.
-Use `--prefix riscv-none-elf-` or set `CROSS_COMPILE` to select a toolchain.
-`scripts/rom.py --check` checks the tracked image against the current compiler.
-Different GCC versions can produce different valid firmware.
+Each command works independently. Select a GNU prefix with `--prefix` or
+`CROSS_COMPILE`. Use a Vivado shell with Artix-7 support, set
+`GENESIS_VIVADO`, or pass `--vivado` with the path to the launcher.
+The optional `python3 scripts/rom.py --check` recompiles and compares
+the existing local ROM. Different compilers may produce different images.
 
-From a Vivado shell on Windows or Linux with Artix-7 support:
+On Windows use `py -3` in place of `python3`. Native tools work from PATH.
+To use Ubuntu GCC and Icarus alongside Windows Vivado, set
+`$env:GENESIS_WSL = 'Ubuntu'` in PowerShell. Run the Windows Python entry
+point for Vivado targets. See the [development guide](docs/development.md)
+for commands using Vivado's bundled Python.
 
-```sh
-vivado -mode batch -nojournal -nolog -source scripts/genesis.tcl -tclargs sim
-vivado -mode batch -nojournal -nolog -source scripts/genesis.tcl -tclargs build
-```
+The legacy `scripts/sim.py` and `scripts/genesis.tcl` commands also regenerate
+the ROM. The Tcl action `sim` selects XSim. Generated images and per-tool
+copies live under the ignored `build/` directory.
 
 Both simulation paths run the same PS/2-to-VGA testbench. Look for
 `GENESIS PASS`. The `build` command checks internal setup and hold timing,
@@ -82,7 +86,7 @@ Connect a VGA monitor and USB keyboard. CPU RESET restarts the terminal.
 | `rtl/core`, `rtl/memory` | Pipeline, dual-port ROM, RAM and load extension |
 | `rtl/soc`, `rtl/top.v` | MMIO, clock, reset and board connections |
 | `rtl/peripherals`, `rtl/gpu` | PS/2, key queue, VGA timing and text layer |
-| `software/boot`, `software/include` | Startup code, linker script, ROM and MMIO definitions |
+| `software/boot`, `software/include` | Startup code, linker script and MMIO definitions |
 | `software/terminal` | Console and command interpreter |
 | `assets`, `constraints` | Glyphs, key tables and Nexys A7-100T XDC |
 | `scripts`, `sim` | Firmware build, Vivado and Icarus workflows, RTL tests |
