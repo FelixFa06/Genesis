@@ -94,6 +94,10 @@ module tb_gpu;
             dut.mem.a[11*320 + 28] === 8'h2a)
             $fatal(1, "4x glyph scaling");
         $display("PASS GPU clipping, lines, mask, palette, scaling and flip");
+        if ($test$plusargs("quick")) begin
+            $display("GENESIS PASS");
+            $finish;
+        end
         store(3, 32'h0081_0456);
         store(3, 32'h0082_0789);
         draw({16'd16,16'd0}, {16'd17,16'd1}, 'h01);

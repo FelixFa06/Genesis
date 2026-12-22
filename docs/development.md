@@ -31,9 +31,15 @@ python scripts/build.py prog
 ```powershell
 python scripts/sim.py          # Icarus 单元测试和整机仿真
 python scripts/sim.py --unit   # 仅 Icarus 单元测试，无需 GCC
+python scripts/sim.py --quick --jobs 6             # 并行快速回归，含固件启动
+python scripts/sim.py --bench tb_gpu tb_physics --jobs 2  # 两个完整测试台
 python scripts/sim.py --xsim   # XSim RTL 整机仿真
 python scripts/sim.py --pins   # 重新综合、布局布线、检查时序，再用 XSim 做引脚功能仿真
 ```
+
+Icarus 默认串行完整运行。`--bench` 可多次指定，名称见 `--help`，只有 `tb_top` 需要重编固件。`--jobs N` 限制并行数，各测试台使用独立目录，实时输出带名称的检查点、结果和耗时。选中整机时先编译固件，失败即停止。三个选项仅适用于 Icarus，Windows、Linux 和 WSL 的用法相同。
+
+`--quick` 保留面板与植物、键盘和 SPI 测试，GPU 检查到绘图和翻页，物理检查局部规则、屏障和四向 20 步守恒，整机检查到启动、VGA、退格及 `hello`。长程守恒、生态、天气与整机场景仍需完整回归。
 
 单元与整机回归以 `GENESIS PASS` 为通过标志。整机测试用加速的 PS/2 帧驱动固件，检查终端、VGA、场景切换、倾斜和板载交互。修改提示符或命令输出行数时，同步更新 [tb_top.v](../sim/tb_top.v) 的光标断言。
 

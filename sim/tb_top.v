@@ -257,6 +257,10 @@ module tb_top;
         await_cursor(5, 9);
         check_text(3, 0, "genesis> hello ");
         check_text(4, 0, "Hello World!");
+        if ($test$plusargs("quick")) begin
+            $display("GENESIS PASS");
+            $finish;
+        end
         type_text("fib 12");
         send(8'he0); send(8'h5a);
         send(8'he0); send(8'hf0); send(8'h5a);

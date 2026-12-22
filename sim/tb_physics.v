@@ -169,8 +169,8 @@ module tb_physics;
             noise = noise ^ (noise << 5);
             src[i] = noise[5:0];
         end
-        for (step = 0; step < 1000; step = step + 1) begin
-            gravity = (step / 23) % 4;
+        for (step = 0; step < ($test$plusargs("quick") ? 20 : 1000); step = step + 1) begin
+            gravity = (step / ($test$plusargs("quick") ? 5 : 23)) % 4;
             advance();
             if (!(&swept)) $fatal(1, "incomplete sweep %d", step);
             for (i = 0; i < 256; i = i + 1) count[i] = 0;
@@ -183,7 +183,11 @@ module tb_physics;
             for (i = 0; i < 256; i = i + 1)
                 if (count[i] != 0) $fatal(1, "step %d lost material %h", step, i);
         end
-        $display("PASS 1000 steps: every cell written once per pass, all 256 counts conserved");
+        $display("PASS %0d steps: every cell written once per pass, all 256 counts conserved", step);
+        if ($test$plusargs("quick")) begin
+            $display("GENESIS PASS");
+            $finish;
+        end
         // Run real STEP passes from a dry seed bed through rain and maturity.
         gravity = 0;
         for (i = 0; i < N; i = i + 1) src[i] = i >= N-W ? 8'h10 : 0;

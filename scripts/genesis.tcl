@@ -45,9 +45,15 @@ proc simulate {bench files libraries} {
     # Keep objects in this invocation's fresh workspace until XSim exits.
     # On Windows, parallel xelab workers can still hold files during cleanup.
     exec xelab --incr -timescale 1ns/1ps -s smoke $bench {*}$libraries 2>@1
-    set output [exec xsim smoke -R 2>@1]
-    puts $output
-    if {![regexp -line {^GENESIS (PINS )?PASS\r?$} $output]} { error "$bench failed" }
+    set stream [open {|xsim smoke -R 2>@1} r]
+    set passed 0
+    while {[gets $stream line] >= 0} {
+        puts $line
+        flush stdout
+        if {[regexp {^GENESIS (PINS )?PASS\r?$} $line]} { set passed 1 }
+    }
+    close $stream
+    if {!$passed} { error "$bench failed" }
 }
 
 if {$argv eq "xsim"} {
