@@ -40,17 +40,17 @@ void gpu_line(unsigned x, unsigned y, unsigned x1, unsigned y1, uint8_t color) {
     GPU_COMMAND = LINE | color << 8;
 }
 
-void gpu_glyph(unsigned x, unsigned y, char ch, uint8_t color, int double_size) {
+void gpu_glyph(unsigned x, unsigned y, char ch, uint8_t color, unsigned zoom) {
     if (x >= WIDTH || y >= HEIGHT) return;
     gpu_wait();
     GPU_POS = pair(x, y);
-    GPU_COMMAND = GLYPH | color << 8 | (uint8_t)ch << 16 | (!!double_size << 24);
+    GPU_COMMAND = GLYPH | color << 8 | (uint8_t)ch << 16 | ((zoom & 3u) << 24);
 }
 
-void gpu_text(unsigned x, unsigned y, const char *s, uint8_t color, int double_size) {
+void gpu_text(unsigned x, unsigned y, const char *s, uint8_t color, unsigned zoom) {
     while (*s && x < WIDTH) {
-        gpu_glyph(x, y, *s++, color, double_size);
-        x += double_size ? 18 : 9;
+        gpu_glyph(x, y, *s++, color, zoom);
+        x += (9u << zoom);
     }
 }
 

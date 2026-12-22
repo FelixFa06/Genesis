@@ -106,11 +106,66 @@ static void centered_words(const char *s, unsigned center_y, uint8_t ink) {
         unsigned count = n > 32 ? 32 : n;
         unsigned x = (WIDTH - count * 9 * scale) / 2;
         for (unsigned i = 0; i < count; ++i) {
-            gpu_glyph(x, y, *s++, ink, scale == 2);
+            gpu_glyph(x, y, *s++, ink, scale == 2 ? 1u : 0u);
             x += 9 * scale;
         }
         y += 20;
         n -= count;
+    }
+}
+
+// Length of the next wrapped line, preferring a space boundary.
+static unsigned next_line(const char *s, unsigned limit, unsigned *step) {
+    unsigned n = 0, cut = 0;
+    while (s[n] && n < limit) {
+        if (s[n] == ' ') cut = n;
+        ++n;
+    }
+    if (s[n] && cut) n = cut;
+    unsigned used = n;
+    while (s[used] == ' ') ++used;
+    *step = used;
+    return n;
+}
+
+static unsigned line_count(const char *s, unsigned limit) {
+    unsigned lines = 0;
+    while (*s) {
+        unsigned step;
+        next_line(s, limit, &step);
+        s += step;
+        ++lines;
+    }
+    return lines;
+}
+
+// Fit world text into the area above the platforms, up to 4x.
+static void sand_words(const char *s, uint8_t ink) {
+    if (!*s) return;
+    enum { TOP = 20, BOX_H = 136, GAP = 4 };
+    unsigned zoom = 0, limit = 32, lines = 1, total = 16;
+    for (int z = 2; z >= 0; --z) {
+        limit = (WIDTH - 32) / (9u << z);
+        lines = line_count(s, limit);
+        total = lines * (16u << z) + (lines - 1) * GAP;
+        if (total <= BOX_H || z == 0) {
+            zoom = (unsigned)z;
+            break;
+        }
+    }
+    unsigned y = total < BOX_H ? TOP + (BOX_H - total) / 2 : TOP;
+    unsigned row_h = 16u << zoom;
+    unsigned unit = 9u << zoom;
+    while (*s) {
+        unsigned step;
+        unsigned len = next_line(s, limit, &step);
+        unsigned x = (WIDTH - len * unit) / 2;
+        for (unsigned i = 0; i < len; ++i) {
+            gpu_glyph(x, y, *s++, ink, zoom);
+            x += unit;
+        }
+        s += step - len;
+        y += row_h + GAP;
     }
 }
 
@@ -172,9 +227,9 @@ static void basin(unsigned scene, const char *words) {
     gpu_text(11, 223, "Space: Run/Pause R: Reset Q: Quit", ROCK + 3, 0);
 
     if (scene == 1) {
-        centered_words(words, 65, SAND);
+        sand_words(words, SAND);
         for (unsigned i = 0; i < 7; ++i)
-            ledge(27 + 41 * i, 119 + (i % 3) * 16, 20, 6);
+            ledge(27 + 41 * i, 162 + (i & 1) * 12, 20, 6);
         ledge(0, 183, 70, 39);
         ledge(250, 183, 70, 39);
     } else if (scene == 2) {

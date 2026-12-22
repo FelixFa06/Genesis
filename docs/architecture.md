@@ -127,7 +127,7 @@ world are clipped. Unknown commands do nothing.
 | --- | --- |
 | 1 | Fill a rectangle, one cell per cycle. Zero dimensions skip drawing. A pixel is 1 × 1 and a clear is 320 × 240 |
 | 2 | Bresenham line including both endpoints, one step per cycle |
-| 3 | Transparent 9 × 16 glyph. Bits 23:16 select the character, bit 24 doubles both axes |
+| 3 | Transparent 9 × 16 glyph. Bits 23:16 select the character, bits 25:24 select 1×, 2×, 4× or 8× scale |
 | 4 | Present at the next start of vertical sync. Bit 8 enables the world and swaps banks. Bit 9 enables text |
 | 5 | Step the current world into the back bank. Bits 9:8 select down (0), left (1), up (2) or right (3) |
 

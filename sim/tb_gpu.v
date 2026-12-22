@@ -76,6 +76,15 @@ module tb_gpu;
         x = 2; @(posedge clk); #1; if (rgb !== 12'hfed) $fatal(1, "column 3");
         draw(1, {16'd1,16'd1}, 'h101);
         if (dut.mem.a[1] !== 1 || rgb !== 12'hfed) $fatal(1, "front corrupted");
+        // 4x G has ink on glyph row 2 columns 3..6, each covering 4x4 cells.
+        draw(0, {16'd16,16'd36}, 32'h0000_0a01);
+        draw(0, 0, 32'h0247_2a03);
+        if (dut.mem.a[8*320 + 12] !== 8'h2a ||
+            dut.mem.a[11*320 + 27] !== 8'h2a ||
+            dut.mem.a[7*320 + 12] === 8'h2a ||
+            dut.mem.a[8*320 + 11] === 8'h2a ||
+            dut.mem.a[11*320 + 28] === 8'h2a)
+            $fatal(1, "4x glyph scaling");
         $display("PASS GPU clipping, lines, mask, palette, scaling and flip");
         $display("GENESIS PASS");
         $finish;

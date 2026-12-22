@@ -16,7 +16,8 @@ module gpu(
     reg [9:0] x0, y0, arg_x, arg_y; // extent for FILL, endpoint for LINE
     reg [9:0] x, y;
     reg [7:0] color, ch;
-    reg zoom, front;
+    reg [1:0] zoom; // 0..3 shift the glyph and its ink by 1x..8x.
+    reg front;
     reg [11:0] palette [0:255];
     wire [7:0] pixel;
     assign rgb = palette[pixel];
@@ -26,11 +27,11 @@ module gpu(
     initial $readmemh("vga_font.txt", font);
     wire [9:0] u = x - x0;
     wire [9:0] v = y - y0;
-    wire [3:0] row = zoom ? v[4:1] : v[3:0];
-    wire [3:0] col = zoom ? u[4:1] : u[3:0];
+    wire [3:0] row = v >> zoom;
+    wire [3:0] col = u >> zoom;
     wire [11:0] mask = font[{ch, row}];
-    wire [9:0] width  = state == GLYPH ? (zoom ? 18 : 9) : arg_x;
-    wire [9:0] height = state == GLYPH ? (zoom ? 32 : 16) : arg_y;
+    wire [9:0] width  = state == GLYPH ? (10'd9 << zoom) : arg_x;
+    wire [9:0] height = state == GLYPH ? (10'd16 << zoom) : arg_y;
 
     // All-octant Bresenham. Both axes can step on the same cycle.
     wire signed [12:0] dx = x0 < arg_x ? arg_x - x0 : x0 - arg_x;
@@ -73,7 +74,7 @@ module gpu(
                     y <= y0;
                     color <= data[15:8];
                     ch <= data[23:16];
-                    zoom <= data[24];
+                    zoom <= data[25:24];
                     case (data[7:0])
                         FILL: if (x0 < 320 && y0 < 240 && arg_x != 0 && arg_y != 0)
                             state <= FILL;
