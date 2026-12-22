@@ -12,7 +12,7 @@ from time import perf_counter
 import build
 import rom
 
-UNITS = ("tb_garden", "tb_units", "tb_gpu", "tb_physics", "tb_adxl362")
+UNITS = ("tb_garden", "tb_units", "tb_rom", "tb_gpu", "tb_physics", "tb_adxl362")
 BENCHES = (*UNITS, "tb_top")
 OUTPUT = Lock()
 
@@ -28,6 +28,8 @@ def run_bench(bench, work, options, quick):
     try:
         for asset in (rom.ROOT / "assets").glob("*.txt"):
             shutil.copyfile(asset, work / asset.name)
+        if bench == "tb_rom":
+            shutil.copyfile(rom.ROOT / "sim/rom.hex", work / "boot.hex")
         subprocess.run(["iverilog", *options, "-g2012", "-I", "sim", "-s", bench,
                         "-o", work / "test.vvp", "-f", "rtl/files.f", f"sim/{bench}.v"],
                        cwd=rom.ROOT, check=True)

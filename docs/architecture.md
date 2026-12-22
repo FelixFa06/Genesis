@@ -1,7 +1,7 @@
 # Genesis architecture
 
 ```text
-                   ┌───── 16 KiB ROM ─────┐
+                   ┌───── 64 KiB ROM ─────┐
                    │ fetch      constants │
                    ▼                      ▼
 100 MHz ÷ 4 ── RV32I pipeline ─────── data port ─── 128 KiB RAM
@@ -18,9 +18,11 @@ Buttons + switches ── panel ──────────────┤
 ## Runtime and memory map
 
 The CPU resets at PC zero. `software/boot/link.ld` places code and read-only
-data in the 16 KiB ROM. Its two synchronous ports allow an instruction fetch
-and a constant load on the same rising edge. Only PC bits 13:2 index the
-instruction port. Keep all executable code in ROM.
+data in the 64 KiB ROM. Its two synchronous ports allow an instruction fetch
+and a constant load on the same rising edge. Both use bits 15:2 to index
+16,384 words. Only the data port checks that the upper 16 address bits are
+zero. Keep all executable code in ROM. The build zero-pads `boot.hex` to
+the full depth, including space beyond the initializers for RAM.
 
 The stack starts at 0x80020000, aligned to 16 bytes, and grows downward.
 Startup copies initialized data from its ROM load address into RAM, zeroes BSS
@@ -31,7 +33,7 @@ helpers from libgcc, with no hosted C library or OS.
 
 | Byte address | Access | Meaning |
 | --- | --- | --- |
-| `0x0000_0000–0x0000_3FFF` | R | ROM including string literals and initialization data |
+| `0x0000_0000–0x0000_FFFF` | R | ROM including string literals and initialization data |
 | `0x8000_0000–0x8001_FFFF` | R/W | 128 KiB RAM. Use naturally aligned little-endian loads and stores |
 | `0x1000_0000` | LW / SW | Bit 8 valid, bits 7:0 ASCII. A word store pops one key |
 | `0x1000_0004` | LW | Unsigned uptime in ms, one tick per 25,000 SoC clocks |

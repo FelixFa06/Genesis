@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / "build/linux-tools/usr"
-SIZE = 16 * 1024
+SIZE = 64 * 1024
 
 
 def wsl():

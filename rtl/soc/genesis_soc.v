@@ -25,7 +25,7 @@ module genesis_soc(
              .data_addr(addr), .memop(op), .load_data(rom_data));
 
     wire ram_sel = (addr[31:17] == 15'h4000);
-    wire rom_sel = (addr[31:14] == 0);
+    wire rom_sel = (addr[31:16] == 0);
     wire key_sel = (addr == 32'h1000_0000);
     wire time_sel = (addr == 32'h1000_0004);
     wire accel_sel = (addr == 32'h1000_0010);

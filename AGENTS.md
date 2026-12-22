@@ -16,7 +16,7 @@
 
 - 保持简单，按真实需求抽象。模块有清晰职责即可，避免为拆分而增加层级。无关代码保持原样。
 - `rtl/top.v` 管板级引脚、时钟和复位，`rtl/soc/genesis_soc.v` 连接 CPU、内存和外设。新外设自己管理寄存器和状态。沿用简单 MMIO，保护已验证的 CPU 与半周期访存时序。
-- 25 MHz SoC，16 KiB 双端口 ROM，128 KiB RAM 起于 `0x80000000`。修改地址或协议时同步检查 `software/include/board.h`、链接脚本、RTL、测试及 [架构文档](docs/architecture.md)。
+- 25 MHz SoC，64 KiB 双端口 ROM，128 KiB RAM 起于 `0x80000000`。修改地址或协议时同步检查 `software/include/board.h`、链接脚本、RTL、测试及 [架构文档](docs/architecture.md)。
 - 固件目标 RV32I/ILP32。C 负责终端和应用策略，硬件负责实时 I/O 和批量运算。新增可综合文件加入 `rtl/files.f`，测试留在 `sim/`。
 - Windows 和 Linux 共用 Python 标准库与 Vivado Tcl。路径相对仓库根目录，注意大小写，避免将个人安装路径写入脚本。构建产物不提交。`build/linux-tools/` 可能含本地工具链，清理时保留它。
 - 项目尚未公开发布。发布前核实课程代码、字模和约束的许可，详见 [来源](docs/origins.md)。

@@ -1,7 +1,7 @@
 OUTPUT_ARCH(riscv)
 ENTRY(_start)
 MEMORY {
-    ROM (rx) : ORIGIN = 0, LENGTH = 16K
+    ROM (rx) : ORIGIN = 0, LENGTH = 64K
     RAM (rw) : ORIGIN = 0x80000000, LENGTH = 128K
 }
 SECTIONS {
