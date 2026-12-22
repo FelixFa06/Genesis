@@ -224,7 +224,7 @@ module tb_top;
         end
     endtask
 
-    integer elapsed, idx;
+    integer elapsed, idx, wet_start;
     reg [7:0] digit;
     initial begin
         $readmemh("scancode.txt", codes);
@@ -448,9 +448,19 @@ module tb_top;
         type_text(" ");
         next_step(0);
         if (dut.soc.graphics.color[4:2] !== 3) $fatal(1, "missing sow or rain");
+        // Queue sunrise during STEP. Include the following palette refresh,
+        // wet physics and PRESENT request in one complete VGA frame budget.
+        type_text("n");
+        @(dut.soc.graphics.front);
+        wet_start = cycles;
         next_step(0);
         if (dut.soc.graphics.color[4:2] !== 1) $fatal(1, "sow not one-shot");
+        if (dut.soc.graphics.body_x !== 38) $fatal(1, "running sunrise preview");
         type_text("4");
+        wait (dut.soc.graphics.sweep);
+        wait (dut.soc.graphics.state == dut.soc.graphics.PRESENT);
+        if (cycles - wet_start >= 420000) $fatal(1, "wet frame missed PRESENT");
+        $display("PASS wet frame with palette refresh: %0d clocks to PRESENT", cycles - wet_start);
         @(dut.soc.graphics.front); // finish the in-flight STEP
         @(dut.soc.graphics.front); // new Garden
         #1;

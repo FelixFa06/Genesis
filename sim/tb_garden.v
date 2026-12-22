@@ -26,7 +26,7 @@ module tb_garden;
 
     task add_root(input [8:0] pos, input [7:0] plant);
         begin
-            root_x = pos; kind = plant; capture = 1; born = 1;
+            root_x = pos; kind = plant; capture = 1; born = room;
             @(posedge clk); capture = 0; born = 0;
         end
     endtask
@@ -131,15 +131,18 @@ module tb_garden;
         @(negedge clk); #1;
         if (!room || ink !== 0) $fatal(1, "stale sprites");
 
-        // Overlapping plants keep the same winner regardless of capture order.
+        // Fill all slots, then reverse the capture order. The flower must
+        // cover the trunk even when it is the last sprite in the scan line.
         flip = 0; @(posedge clk); #1;
+        for (i = 66; i < 100; i = i + 1) add_root(i,8'h7f);
         add_root(100,8'h7f); add_root(104,8'h6f);
         flip = 1; @(posedge clk); #1; flip = 0; front = 0;
         line(74);
         x = 200; #1; ones = ink;
-        if (ones == 0) $fatal(1, "overlap blank");
+        if (ones !== 12 || sprites.shown !== 36) $fatal(1, "last flower missed line budget");
         @(posedge clk); #1;
         add_root(104,8'h6f); add_root(100,8'h7f);
+        for (i = 99; i >= 66; i = i - 1) add_root(i,8'h7f);
         flip = 1; @(posedge clk); #1; flip = 0; front = 1;
         line(74);
         x = 200; #1; if (ink !== ones) $fatal(1, "overlap order %h %h", ink, ones);
