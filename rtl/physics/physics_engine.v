@@ -17,7 +17,7 @@ module physics_engine #(
     output [7:0] write_data
 );
     reg [3:0] tick, phase;
-    reg [5:0] thaw;
+    reg [7:0] thaw;
     reg [8:0] bx, by;
     reg [31:0] cells;
     reg [15:0] random_bits;
@@ -55,9 +55,9 @@ module physics_engine #(
     wire hit = paint && wy >= 18 && wy < 222 &&
                (material[7:4] == 4 ? dx == 4 && dy == 4 : dx <= 8 && dy <= 8) &&
                (material == 0 || cells[31:28] == 0);
-    // Melt after motion. Each stationary cell gets one turn per 64 running
-    // passes. Newly melted water participates in this frame's sweep.
-    wire [5:0] patch_id = wx[5:0] ^ {wy[2:0],wy[5:3]};
+    // Spread neighboring flakes across 256 running passes. Newly melted
+    // water participates in this frame's sweep.
+    wire [7:0] patch_id = {wx[2:0], wx[7:3]} ^ {wy[0], wy[7:1]};
     wire melt = !winter && !frozen && cells[31:28] == 4'hb && patch_id == thaw;
     wire [7:0] particle = winter ? 8'hb0 : 8'h21;
     wire [7:0] outgoing = hit ? material : seed_here ? 8'h40 :

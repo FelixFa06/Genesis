@@ -297,8 +297,8 @@ stays at the top of the screen as gravity changes.
 In winter the same candidates emit snow. Snow can slide diagonally and
 pile up. It cannot hydrate seeds, reserve root slots or enter the water
 sweep as a fluid. Outside winter, the outgoing cell converts from B0 to
-20 if `x[5:0] XOR {y[2:0],y[5:3]}` matches the six-bit running step
-counter. Each stationary flake therefore melts within 64 running steps.
+20 if `{x[2:0],x[7:3]} XOR {y[0],y[7:1]}` matches the eight-bit running
+step counter. Each stationary flake therefore melts within 256 running steps.
 Motion can change its phase. The water detector includes the final
 outgoing cell of the pass, so the first melt can start the sweep immediately.
 The next block pass can use that water for germination. Frozen painting

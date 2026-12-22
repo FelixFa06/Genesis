@@ -83,7 +83,7 @@ module tb_physics;
     endtask
 
     initial begin
-        #20000000;
+        #25000000; // Includes a full 256-step thaw and final-cell alignment.
         $fatal(1, "physics timeout");
     end
     initial begin
@@ -233,11 +233,11 @@ module tb_physics;
             if (step == 39 && dst[N-W-1] !== 8'hb0) $fatal(1, "no accumulation");
         end
         // Rock shelves keep flakes stationary even as water appears.
-        // Check all 64 coordinate phases and combined mass.
+        // Toggling x bit 2 shifts the melt time by half a cycle.
         gravity = 0;
         for (i = 0; i < N; i = i + 1) src[i] = (i/W)%2 ? 8'h30 : 8'hb0;
         winter = 0;
-        for (step = 0; step < 64; step = step + 1) begin
+        for (step = 0; step < 256; step = step + 1) begin
             advance();
             copies = 0;
             for (i = 0; i < N; i = i + 1) begin
@@ -247,18 +247,18 @@ module tb_physics;
                 else if (dst[i] !== 8'hb0) $fatal(1, "lost snow/water");
                 src[i] = dst[i];
             end
-            if (!(&swept) || (step == 0 && (copies == 0 || copies == N/2)))
+            if (swept !== {N{copies != 0}} || (step == 127 && copies != N/4))
                 $fatal(1, "thaw batching");
         end
         if (copies != N/2) $fatal(1, "persistent snow");
-        // (15,11) hashes to 22, an even, unpadded final block.
+        // (15,11) hashes to 100, an even, unpadded final block.
         for (i = 0; i < N; i = i + 1) src[i] = 0;
-        while (engine.thaw != 22) advance();
+        while (engine.thaw != 100) advance();
         gravity = 0;
         src[N-1] = 8'hb0;
         frozen = 1; rain = 1;
         advance();
-        if (engine.thaw !== 22 || swept != 0 || dst[N-1] !== 8'hb0)
+        if (engine.thaw !== 100 || swept != 0 || dst[N-1] !== 8'hb0)
             $fatal(1, "frozen snow melted");
         frozen = 0; rain = 0;
         advance();
