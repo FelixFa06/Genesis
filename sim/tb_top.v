@@ -91,6 +91,13 @@ module tb_top;
         end
     endtask
 
+    task check_goat(input integer line_no);
+        begin
+            type_text("goat"); enter(line_no + 2);
+            check_text(line_no + 1, 0, "Messi ");
+        end
+    endtask
+
     task check_top_prompt;
         begin
             check_text(0, 0, "genesis> ");
@@ -258,6 +265,7 @@ module tb_top;
         check_text(3, 0, "genesis> hello ");
         check_text(4, 0, "Hello World!");
         if ($test$plusargs("quick")) begin
+            check_goat(5);
             $display("GENESIS PASS");
             $finish;
         end
@@ -317,7 +325,8 @@ module tb_top;
         check_top_prompt();
         $display("PASS normal prompt color after clear");
         // Scroll through a full ring, then preserve the last result on screen.
-        for (k = 3; k <= 62; k = k + 1) enter(k);
+        check_goat(2);
+        for (k = 5; k <= 62; k = k + 1) enter(k);
         type_text("fib 10"); enter(64);
         if (dut.soc.row_base !== 5'd3) begin
             $display("FAIL ring base %d", dut.soc.row_base); $finish;

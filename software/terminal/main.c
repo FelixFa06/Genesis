@@ -102,6 +102,7 @@ static void execute(char *line) {
     while (end > arg && end[-1] == ' ') *--end = 0;
 
     if (equal(cmd, "hello")) console_print("Hello World!\n");
+    else if (equal(cmd, "goat")) console_print("Messi\n");
     else if (equal(cmd, "time")) {
         console_uint(UPTIME_MS);
         console_print(" ms\n");
