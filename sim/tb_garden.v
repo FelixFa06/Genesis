@@ -96,6 +96,19 @@ module tb_garden;
         flip = 1;
         @(negedge clk); #1;
         if (!room || ink !== 0) $fatal(1, "stale sprites");
+
+        // Overlapping plants keep the same winner regardless of capture order.
+        flip = 0; @(posedge clk); #1;
+        add_root(100,8'h7f); add_root(104,8'h6f);
+        flip = 1; @(posedge clk); #1; flip = 0; front = 0;
+        line(74);
+        x = 200; #1; ones = ink;
+        if (ones == 0) $fatal(1, "overlap blank");
+        @(posedge clk); #1;
+        add_root(104,8'h6f); add_root(100,8'h7f);
+        flip = 1; @(posedge clk); #1; flip = 0; front = 1;
+        line(74);
+        x = 200; #1; if (ink !== ones) $fatal(1, "overlap order %h %h", ink, ones);
         $display("PASS panel, PWM, sprite capacity, clipping, petals, tree and grass");
         $display("GENESIS PASS");
         $finish;

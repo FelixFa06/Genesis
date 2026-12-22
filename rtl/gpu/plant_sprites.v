@@ -28,6 +28,8 @@ module plant_sprites(
     end
 
     (* ram_style = "distributed" *) reg [3:0] lines [0:1023];
+    // Fixed depth key per pixel so overlaps do not depend on capture order.
+    (* ram_style = "distributed" *) reg [16:0] depth [0:1023];
     reg [10:0] cycle;
     reg [7:0] target;
     wire [10:0] offset = cycle - 11'd320;
@@ -40,6 +42,7 @@ module plant_sprites(
     reg [7:0] height, kind;
     reg [8:0] dest;
     reg [1:0] hue;
+    reg [16:0] key;
     reg valid;
     wire [3:0] paint;
     plant_pixel art(.col(col), .height(height), .kind(kind), .hue(hue), .ink(paint));
@@ -55,15 +58,21 @@ module plant_sprites(
         end else if (cycle < 1600) begin
             cycle <= cycle + 1'b1;
             valid <= cycle >= 320 && index < shown;
-            if (cycle < 320) lines[{target[0],cycle[8:0]}] <= 0;
-            else begin
-                if (valid && dest < 320 && paint != 0)
+            if (cycle < 320) begin
+                lines[{target[0],cycle[8:0]}] <= 0;
+                depth[{target[0],cycle[8:0]}] <= 0;
+            end else begin
+                if (valid && dest < 320 && paint != 0 &&
+                    key > depth[{target[0],dest}]) begin
                     lines[{target[0],dest}] <= paint;
+                    depth[{target[0],dest}] <= key;
+                end
                 col <= offset[4:0];
                 dest <= rx + offset[4:0] - 9'd16;
                 height <= ry - target;
                 kind <= plant;
                 hue <= rx[1:0] ^ ry[2:1];
+                key <= {ry, rx};
             end
         end
     end

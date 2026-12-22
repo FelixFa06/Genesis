@@ -263,7 +263,9 @@ its slot on the next presentation.
 VGA repeats every world row twice. While scanning these two lines,
 the renderer prepares the next world row in alternating line buffers.
 It clears 320 cells and evaluates 36 × 32 sprite columns plus one pipeline
-cycle within 1,600 clocks. Nonzero pixels replace earlier ones. Indices
+cycle within 1,600 clocks. Nonzero pixels keep the plant whose root is lower
+on screen (then further right), so overlapping plants win consistently even
+though the physics scan order alternates between frames. Indices
 0xA1–AF cover greens, bark, four pairs of petal shades and pollen. The
 root coordinates select hue and height, so a flower keeps its color.
 The four-petal silhouette opens over ages 13–15 to 11 × 11 cells.
