@@ -1,5 +1,7 @@
 module genesis_soc(
     input clk, reset,
+    input acl_miso,
+    output acl_cs_n, acl_sclk, acl_mosi,
     input [7:0] ascii,
     input key_press, frame_start,
     input [9:0] x, y,
@@ -23,6 +25,7 @@ module genesis_soc(
     wire rom_sel = (addr[31:14] == 0);
     wire key_sel = (addr == 32'h1000_0000);
     wire time_sel = (addr == 32'h1000_0004);
+    wire accel_sel = (addr == 32'h1000_0010);
     wire gpu_sel = addr[31:4] == 28'h3000000 && addr[1:0] == 0;
     wire text_sel = (addr[31:12] == 20'h20000 && addr[11:0] < 2240);
     wire sw = we && op == 3'b010;
@@ -30,6 +33,10 @@ module genesis_soc(
              .rdclk(rclk), .wrclk(wclk), .memop(op), .we(we && ram_sel));
 
     wire [8:0] key;
+    wire [31:0] accel_sample;
+    adxl362 accel(.clk(clk), .reset(reset), .miso(acl_miso), .cs_n(acl_cs_n),
+                  .sclk(acl_sclk), .mosi(acl_mosi), .sample(accel_sample));
+
     key_fifo keyboard(.clk(wclk), .reset(reset), .push(key_press),
                       .ascii(ascii), .pop(sw && key_sel), .head(key));
 
@@ -60,6 +67,7 @@ module genesis_soc(
     wire busy, covered, world_on, text_on;
     wire [11:0] text_rgb, world_rgb;
     assign rdata = key_sel ? {23'b0, key} : time_sel ? uptime :
+                   accel_sel ? accel_sample :
                    gpu_sel && addr[3:2] == 0 ? {31'b0, busy} :
                    ram_sel ? ram_data : rom_sel ? rom_data : 32'b0;
 

@@ -1,5 +1,7 @@
 module top(
     input CLK100MHZ, CPU_RESETN, PS2_CLK, PS2_DATA,
+    input ACL_MISO,
+    output ACL_CSN, ACL_SCLK, ACL_MOSI,
     output [3:0] VGA_R, VGA_G, VGA_B, LED,
     output VGA_HS, VGA_VS
 );
@@ -22,6 +24,8 @@ module top(
     wire frame_start;
     wire [11:0] rgb;
     genesis_soc soc(.clk(clk), .reset(reset), .ascii(ascii), .key_press(key_press),
+                    .acl_miso(ACL_MISO), .acl_cs_n(ACL_CSN),
+                    .acl_sclk(ACL_SCLK), .acl_mosi(ACL_MOSI),
                     .x(x), .y(y), .frame_start(frame_start), .rgb(rgb));
     vga_ctrl video(.clk(clk), .tick_25mhz(1'b1), .reset(reset), .vga_data(rgb),
                    .h_addr(x), .v_addr(y), .frame_start(frame_start),

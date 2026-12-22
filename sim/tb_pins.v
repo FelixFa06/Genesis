@@ -6,6 +6,7 @@ module tb_pins;
     wire [3:0] r, g, b;
     wire hs, vs;
     top dut(.CLK100MHZ(clk), .CPU_RESETN(1'b1),
+            .ACL_MISO(1'b0), .ACL_CSN(), .ACL_SCLK(), .ACL_MOSI(),
             .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data), .LED(),
             .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs));
     always #5 clk = ~clk;
@@ -56,7 +57,7 @@ module tb_pins;
         #500;
         @(posedge vs);
         repeat (33) @(posedge hs);
-        check_row(0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 3");
+        check_row(0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 4");
         check_row(1, "Type help for commands. Try world or world Hello World!");
         check_row(2, "         ");
         check_row(3, "genesis> hello ");

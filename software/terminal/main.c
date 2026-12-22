@@ -40,6 +40,28 @@ static void fib(const char *arg) {
     console_put('\n');
 }
 
+static void print_axis(int value) {
+    if (value < 0) console_put('-');
+    console_uint(value < 0 ? -value : value);
+}
+
+static void tilt(void) {
+    uint32_t sample = ACCEL_SAMPLE;
+    if (!(sample & ACCEL_VALID)) {
+        console_print(sample & ACCEL_FAULT ? "fault\n" : "waiting\n");
+        return;
+    }
+    console_print("X=");
+    print_axis(ACCEL_X(sample));
+    console_print(" Y=");
+    print_axis(ACCEL_Y(sample));
+    console_print(" Z=");
+    print_axis(ACCEL_Z(sample));
+    console_print(" seq=");
+    console_uint(ACCEL_SEQ(sample));
+    console_put('\n');
+}
+
 static void seed_game(void) {
     // Time of entry selects one of 32 soil plots.
     const int target = (int)(UPTIME_MS % 32) + 1;
@@ -92,6 +114,7 @@ static void execute(char *line) {
     else if (equal(cmd, "demo")) show_landscape();
     else if (equal(cmd, "create")) show_words(*arg ? arg : "Hello World!");
     else if (equal(cmd, "world")) show_world(arg);
+    else if (equal(cmd, "tilt")) tilt();
     else if (equal(cmd, "help")) {
         console_print("hello\n"
                       "time\n"
@@ -102,6 +125,7 @@ static void execute(char *line) {
                       "demo\n"
                       "create [text]\n"
                       "world [text]\n"
+                      "tilt\n"
                       "help\n");
     } else console_print("Unknown Command\n");
 }
@@ -110,7 +134,7 @@ int main(void) {
     char line[128];
     console_clear();
     ROW_BASE = ROW_TITLE;
-    console_print("GENESIS   /   RV32I   /   25 MHz   /   Phase 3\n");
+    console_print("GENESIS   /   RV32I   /   25 MHz   /   Phase 4\n");
     console_print("Type help for commands. Try world or world Hello World!\n\n");
     for (;;) {
         console_print("genesis> ");

@@ -15,6 +15,12 @@ Imported from the author's NJU DLCO workspace, revision
 Board references: [Digilent master constraints](https://github.com/Digilent/digilent-xdc/blob/master/Nexys-A7-100T-Master.xdc)
 and [Nexys A7 schematic, sheet 8](https://digilent.com/reference/_media/programmable-logic/nexys-a7/nexys-a7-d3-sch.pdf#page=8).
 
+Phase 4 uses the accelerometer pins from the same master constraints.
+The SPI controller and test responder follow the
+[ADXL362 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/adxl362.pdf).
+The provisional X/Y swap follows the display axes in Digilent's
+[Nexys 4 DDR demo](https://github.com/Digilent/Nexys-4-DDR-OOB/blob/master/src/hdl/AccelDisplay.vhd#L119-L122).
+
 Before public release, verify redistribution terms for course-provided
 code, tables, fonts and board constraints. No project-wide license has
 been selected yet.

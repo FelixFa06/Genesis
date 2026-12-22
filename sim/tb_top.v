@@ -1,14 +1,25 @@
 `timescale 1ns/1ps
+`include "adxl362_model.vh"
 module tb_top;
     // Cold boot must work even if CPU RESET is never pressed.
     reg clk = 0, reset_n = 1;
     reg ps2_clk = 1, ps2_data = 1;
     wire [3:0] r, g, b, led;
     wire hs, vs;
+    wire cs_n, sclk, mosi, miso;
+    reg good_id = 1, ready = 1, config_error = 0;
+    reg [23:0] xyz = 24'h00003e;
     top dut(.CLK100MHZ(clk), .CPU_RESETN(reset_n),
+            .ACL_CSN(cs_n), .ACL_SCLK(sclk), .ACL_MOSI(mosi), .ACL_MISO(miso),
             .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data),
             .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs), .LED(led));
     always #5 clk = ~clk;
+
+    // Shorten only the device waits. Keep the SPI, VGA and CPU clocks intact.
+    defparam dut.soc.accel.TICKS_PER_MS = 100;
+    adxl362_model #(.MS(40000)) sensor(
+        .reset(dut.reset), .cs_n(cs_n), .sclk(sclk), .mosi(mosi), .miso(miso),
+        .good_id(good_id), .config_error(config_error), .ready(ready), .xyz(xyz));
 
     `include "ps2_tasks.vh"
 
@@ -117,12 +128,103 @@ module tb_top;
         end
     end
 
+    // The ALU also drives the bus for non-loads (including LUI 0x10000).
+    // Wait for the actual sample load and return to polling the keyboard.
+    task await_preview;
+        begin
+            @(posedge dut.clk);
+            while (!(dut.soc.accel_sel && dut.soc.cpu.MEM_memtoreg)) @(posedge dut.clk);
+            while (!(dut.soc.key_sel && dut.soc.cpu.MEM_memtoreg)) @(posedge dut.clk);
+        end
+    endtask
+
+    // Request a fresh preview with T while paused, without moving the world.
+    task preview(input [23:0] axes, input [1:0] direction);
+        begin
+            xyz = axes;
+            ready = 1;
+            wait (dut.soc.accel_sample[31] &&
+                  dut.soc.accel_sample[23:0] == {axes[7:0], axes[15:8], axes[23:16]});
+            @(dut.soc.accel_sample[24]);
+            ready = 0;
+            type_text("t");
+            await_preview();
+            if (dut.soc.graphics.palette[53 + direction] !== 12'hfd8)
+                $fatal(1, "wrong preview for %h, expected %d", axes, direction);
+        end
+    endtask
+
+    task next_step(input [1:0] direction);
+        begin
+            @(posedge dut.soc.graphics.physics);
+            #1;
+            if (dut.soc.graphics.color !== direction)
+                $fatal(1, "expected gravity %d, got %d", direction, dut.soc.graphics.color);
+        end
+    endtask
+
+    reg previewing = 0;
+    always @(posedge dut.soc.graphics.physics or dut.soc.graphics.front)
+        if (previewing) $fatal(1, "paused world advanced");
+
+    task test_tilt;
+        begin
+            #1000;
+            previewing = 1;
+            preview(24'h000f3e, 0); // 15 counts is below the threshold.
+            preview(24'h000f3e, 0);
+            preview(24'h0b103e, 0); // Axis difference of five.
+            preview(24'h0b103e, 0);
+            preview(24'h0a103e, 0); // First qualifying sample.
+            type_text("t");          // Same sequence must not count twice.
+            await_preview();
+            if (dut.soc.graphics.palette[53] !== 12'hfd8) $fatal(1, "duplicate sample");
+            preview(24'h0a103e, 3);
+            type_text("a");
+            wait (dut.soc.graphics.palette[54] == 12'hfd8);
+            if (dut.soc.graphics.palette[57] !== 12'h567) $fatal(1, "manual mode");
+            ready = 1;
+            xyz = 24'h80003e;
+            // A whole preview period with new samples must leave WASD in charge.
+            await_preview();
+            if (dut.soc.graphics.palette[54] !== 12'hfd8) $fatal(1, "lost manual lock");
+            type_text("t");
+            wait (dut.soc.graphics.palette[57] == 12'h5df);
+            wait (dut.soc.graphics.palette[55] == 12'hfd8);
+            // Ink on glyph row 2 of W and T, doubled in both axes.
+            check_pixel(420, 6, 12'hfd8);
+            check_pixel(512, 6, 12'h5df);
+            config_error = 1;
+            wait (dut.soc.graphics.palette[57] == 12'hf83);
+            config_error = 0;
+            xyz = 24'h00e03e;
+            wait (dut.soc.graphics.palette[57] == 12'h5df);
+            if (dut.soc.graphics.palette[55] !== 12'hfd8) $fatal(1, "lost direction on fault");
+            $display("PASS tilt command, dead zones, preview, manual lock and recovery");
+            previewing = 0;
+            type_text(" ");
+            next_step(2); // First step uses the paused preview.
+            next_step(1);
+            xyz = 24'h20003e;
+            next_step(1);
+            next_step(0);
+            xyz = 24'h00203e;
+            next_step(0);
+            next_step(3);
+            type_text("w1");
+            next_step(2);
+            wait (dut.soc.graphics.palette[53] == 12'hfd8);
+            if (dut.soc.graphics.palette[57] !== 12'h567) $fatal(1, "scene lost manual mode");
+            $display("PASS all tilt STEP directions, resume and scene change");
+        end
+    endtask
+
     integer elapsed, idx;
     reg [7:0] digit;
     initial begin
         $readmemh("scancode.txt", codes);
         await_cursor(3, 9);
-        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 3");
+        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 4");
         check_text(1, 0, "Type help for commands. Try world or world Hello World!");
         check_text(3, 0, "genesis> ");
         check_cell(2239, " ");
@@ -222,7 +324,7 @@ module tb_top;
         if (dut.soc.cursor !== 219 || dut.soc.key !== 0 || led !== 0) begin
             $display("FAIL warm reset"); $finish;
         end
-        type_text("help"); enter(14);
+        type_text("help"); enter(15);
         check_text(4, 0, "hello ");
         check_text(5, 0, "time ");
         check_text(6, 0, "fib n ");
@@ -232,23 +334,24 @@ module tb_top;
         check_text(10, 0, "demo ");
         check_text(11, 0, "create [text] ");
         check_text(12, 0, "world [text] ");
-        check_text(13, 0, "help ");
-        check_text(14, 0, "genesis> ");
-        type_text("  fib   7 "); enter(16);
-        check_text(15, 0, "13 ");
-        type_text("fib -1"); enter(18);
-        check_text(17, 0, "Usage: fib n (0..47)");
-        type_text("game"); send(8'h5a); await_cursor(20, 6);
-        check_text(20, 0, "plot> ");
+        check_text(13, 0, "tilt ");
+        check_text(14, 0, "help ");
+        check_text(15, 0, "genesis> ");
+        type_text("  fib   7 "); enter(17);
+        check_text(16, 0, "13 ");
+        type_text("fib -1"); enter(19);
+        check_text(18, 0, "Usage: fib n (0..47)");
+        type_text("game"); send(8'h5a); await_cursor(21, 6);
+        check_text(21, 0, "plot> ");
         // Choose the correct plot from the timer value captured when game started.
         idx = (sampled_ms % 32) + 1;
         if (idx >= 10) type_text(8'd48 + idx / 10);
-        type_text(8'd48 + idx % 10); enter(22);
-        check_text(21, 0, "A sprout! Tries: 1");
-        check_text(22, 0, "genesis> ");
+        type_text(8'd48 + idx % 10); enter(23);
+        check_text(22, 0, "A sprout! Tries: 1");
+        check_text(23, 0, "genesis> ");
         $display("PASS warm reset, help, argument validation, seed game win");
         // Scroll the startup prompt from row 3 to the top without clearing.
-        for (k = 23; k <= 32; k = k + 1) enter(k);
+        for (k = 24; k <= 32; k = k + 1) enter(k);
         check_top_prompt();
         $display("PASS normal prompt color after scrolling the title away");
 
@@ -274,13 +377,21 @@ module tb_top;
         check_pixel(0, 0, 12'h236);
         check_pixel(3, 5, 12'h9ed);
         $display("PASS landscape, double buffering and live text overlay");
+        ready = 0;
         reset_n = 0; #500 reset_n = 1;
         await_cursor(3, 9);
         if (dut.soc.world_on || !dut.soc.text_on || dut.soc.busy) begin
             $display("FAIL GPU reset"); $finish;
         end
+        type_text("tilt"); enter(5);
+        check_text(4, 0, "waiting ");
+        wait (dut.soc.accel_sample[30]);
+        good_id = 0;
+        type_text("tilt"); enter(7);
+        check_text(6, 0, "fault ");
         type_text("world"); send(8'h5a);
         wait (dut.soc.world_on && dut.soc.graphics.physics);
+        if (dut.soc.graphics.palette[57] !== 12'hf83) $fatal(1, "fault indicator");
         check_pixel(180, 66, 12'hfd8);
         check_pixel(240, 162, 12'h123);
         check_pixel(8, 302, 12'h5cf);
@@ -289,17 +400,30 @@ module tb_top;
         type_text("a");
         wait (dut.soc.graphics.physics && dut.soc.graphics.color == 1);
         check_pixel(240, 162, 12'he93);
-        type_text("q"); await_cursor(4, 9);
+        type_text("q"); await_cursor(8, 9);
         if (dut.soc.world_on || !dut.soc.text_on) begin
             $display("FAIL world exit"); $finish;
         end
         $display("PASS world, gravity change and return to terminal");
+        good_id = 1;
+        ready = 1;
+        xyz = 24'h8018fd;
+        wait (dut.soc.accel_sample[31]);
+        ready = 0;
+        type_text("tilt"); enter(10);
+        check_text(9, 0, "X=-128 Y=24 Z=-3 seq=1 ");
+        ready = 1;
+        xyz = 24'h00003e;
+        type_text("world g"); send(8'h5a);
+        wait (dut.soc.world_on);
+        test_tilt();
+        type_text("q"); await_cursor(11, 9);
         $display("GENESIS PASS");
         $finish;
     end
 
     initial begin
-        #250000000;
+        #550000000;
         $display("FAIL timeout pc=%h cursor=%d expected=%d", dut.soc.pc, dut.soc.cursor, target_cursor);
         $finish;
     end

@@ -127,6 +127,29 @@ void show_words(const char *s) {
 
 // In world mode the high nibble is the material, the low nibble is its shade.
 enum { AIR = 0, SAND = 0x10, WATER = 0x20, ROCK = 0x30 };
+enum { ARROW = ROCK + 5, TILT = ROCK + 9 };
+
+// The four direction letters use separate rock shades in STEP encoding order.
+static void highlight(enum gravity direction) {
+    for (unsigned i = DOWN; i <= RIGHT; ++i)
+        gpu_palette(ARROW + i, i == direction ? 0xfd8 : 0x899);
+}
+
+static unsigned tilt_color(int automatic, uint32_t sample) {
+    if (!automatic) return 0x567;
+    if (sample & ACCEL_FAULT) return 0xf83;
+    return sample & ACCEL_VALID ? 0x5df : 0xbbb;
+}
+
+// Return the current direction in the flat and diagonal dead zones.
+static enum gravity tilt_direction(uint32_t sample, enum gravity current) {
+    // Board orientation with the slide switches nearest the player.
+    int h = ACCEL_Y(sample), v = ACCEL_X(sample);
+    int x = h < 0 ? -h : h, y = v < 0 ? -v : v;
+    if (x >= 16 && x >= y + 6) return h < 0 ? LEFT : RIGHT;
+    if (y >= 16 && y >= x + 6) return v < 0 ? UP : DOWN;
+    return current;
+}
 
 static void ledge(unsigned x, unsigned y, unsigned w, unsigned h) {
     gpu_fill_rect(x, y, w, h, ROCK + 1);
@@ -138,10 +161,14 @@ static void basin(unsigned scene, const char *words) {
     // Solid header/footer keep labels stationary even when gravity reverses.
     gpu_fill_rect(0, 0, WIDTH, 18, ROCK);
     gpu_fill_rect(0, 222, WIDTH, 18, ROCK);
-    gpu_text(6, 1, "1 Sand", scene == 1 ? ROCK + 4 : ROCK + 3, 0);
-    gpu_text(78, 1, "2 Water", scene == 2 ? ROCK + 4 : ROCK + 3, 0);
-    gpu_text(159, 1, "3 Mix", scene == 3 ? ROCK + 4 : ROCK + 3, 0);
-    gpu_text(222, 1, "WASD: Tilt", ROCK + 3, 0);
+    gpu_text(11, 1, "1 Sand", scene == 1 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(74, 1, "2 Water", scene == 2 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(146, 1, "3 Mix", scene == 3 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_glyph(209, 1, 'W', ARROW + UP, 0);
+    gpu_glyph(218, 1, 'A', ARROW + LEFT, 0);
+    gpu_glyph(227, 1, 'S', ARROW + DOWN, 0);
+    gpu_glyph(236, 1, 'D', ARROW + RIGHT, 0);
+    gpu_text(254, 1, "T:Tilt", TILT, 0);
     gpu_text(11, 223, "Space: Run/Pause R: Reset Q: Quit", ROCK + 3, 0);
 
     if (scene == 1) {
@@ -173,6 +200,7 @@ static void basin(unsigned scene, const char *words) {
 
 void show_world(const char *s) {
     unsigned scene = *s ? 1 : 3;
+    int automatic = 1;
     const char *words = *s ? s : "Hello World!";
     gpu_palette(AIR, 0x123);
     gpu_palette(SAND, 0xfd8);
@@ -187,11 +215,18 @@ void show_world(const char *s) {
     gpu_palette(ROCK + 4, 0xfd8);
 
     for (;;) {
+        unsigned color = tilt_color(automatic, ACCEL_SAMPLE);
+        gpu_palette(TILT, color);
+        highlight(DOWN);
         basin(scene, words);
-        enum gravity direction = DOWN;
+        enum gravity direction = DOWN, candidate = DOWN;
+        unsigned last_seq = 64; // Outside the six-bit sequence range.
+        uint32_t last_preview = UPTIME_MS;
         int paused = scene == 1;
         for (;;) {
-            if (paused || (KEY_DATA & 0x100)) {
+            enum gravity previous = direction;
+            int resumed = 0;
+            if (KEY_DATA & 0x100) {
                 char key = key_read();
                 if (key >= 'A' && key <= 'Z') key += 'a' - 'A';
                 if (key == 'q') {
@@ -203,12 +238,43 @@ void show_world(const char *s) {
                     break;
                 }
                 if (key == 'r') break;
-                if (key == ' ') paused = !paused;
-                if (key == 'w') direction = UP;
-                if (key == 'a') direction = LEFT;
-                if (key == 's') direction = DOWN;
-                if (key == 'd') direction = RIGHT;
+                if (key == ' ') {
+                    paused = !paused;
+                    resumed = !paused;
+                }
+                if (key == 'w' || key == 'a' || key == 's' || key == 'd') {
+                    direction = key == 'w' ? UP : key == 'a' ? LEFT :
+                                key == 's' ? DOWN : RIGHT;
+                    automatic = 0;
+                }
+                if (key == 't' && !automatic) {
+                    automatic = 1;
+                    candidate = direction;
+                    last_seq = 64;
+                }
+            } else if (paused && UPTIME_MS - last_preview < 16) {
+                continue;
             }
+
+            // Preview with live palette writes only. The first step after Space
+            // uses the direction the player saw while paused.
+            last_preview = UPTIME_MS;
+            uint32_t sample = ACCEL_SAMPLE;
+            unsigned next_color = tilt_color(automatic, sample);
+            if (color != next_color) {
+                color = next_color;
+                gpu_palette(TILT, color);
+            }
+            if (!automatic || !(sample & ACCEL_VALID)) {
+                candidate = direction;
+                last_seq = 64;
+            } else if (!resumed && ACCEL_SEQ(sample) != last_seq) {
+                last_seq = ACCEL_SEQ(sample);
+                enum gravity next = tilt_direction(sample, direction);
+                if (next == candidate) direction = next;
+                candidate = next;
+            }
+            if (previous != direction) highlight(direction);
             if (!paused) {
                 gpu_step(direction);
                 gpu_present(WORLD);

@@ -7,7 +7,7 @@ the board.
 
 [中文开发与验收指南](docs/development.md) · [Architecture and MMIO](docs/architecture.md) · [Source notes](docs/origins.md)
 
-## Phase 3 — a falling sand world on the FPGA
+## Phase 4 — tilt the board to steer gravity
 
 A freestanding C program running on the FPGA handles line editing, wrapping,
 scrolling and commands. The 25 MHz processor drives a 70 × 30 text plane
@@ -15,10 +15,11 @@ over 640 × 480 VGA. A 32-byte ASCII queue holds incoming keys while the CPU
 is busy. The GPU draws into a pair of 320 × 240 indexed framebuffers. Each
 world pixel covers 2 × 2 VGA pixels. The native text layer can overlay the
 scene. A hardware cellular automaton updates sand and water in those same
-banks. Use the keyboard to change gravity. Tilt sensing and plants are future work.
+banks. A hardware SPI controller samples the onboard ADXL362 accelerometer.
+The RV32I firmware selects gravity from the tilt or the keyboard.
 
 ```text
-GENESIS   /   RV32I   /   25 MHz   /   Phase 3
+GENESIS   /   RV32I   /   25 MHz   /   Phase 4
 Type help for commands. Try world or world Hello World!
 
 genesis> hello
@@ -43,15 +44,24 @@ plot>
 | `demo` | Animated sunset lake. Space toggles the terminal overlay. Press Q to return |
 | `create [text]` | Draw gold letters on a star field. Defaults to `Hello World!`. Press any printable key to return |
 | `world [text]` | Run the mixed sand and water scene, or start paused with the supplied text made of sand |
+| `tilt` | Print one signed X/Y/Z sample and sequence number, or `waiting` / `fault` |
 | `help` | List commands |
 
 Commands are case sensitive. Unknown commands print `Unknown Command`.
 Backspace stops at the prompt. A command line accepts 127 printable characters.
 
-Try `world Hello World!` and press Space to release the letters. In the
-world, use **W/A/S/D** for up/left/down/right gravity, **Space** to pause
-or resume, **R** to reset the scene and **Q** to return. **1** selects
-paused sand letters, **2** the waterfall and **3** the mixed basin.
+Try `world Hello World!` with the switches facing you. Lower one edge and
+watch the gold **W/A/S/D** highlight preview gravity (up/left/down/right).
+Press **Space** to release the letters. Holding the board flat or close to a
+diagonal keeps the last direction. The axis mapping still needs a board check.
+
+Press **W/A/S/D** to take manual control and **T** to follow tilt again.
+The **T:Tilt** label turns cyan when tracking, gray under manual control,
+light gray while starting and orange on a sensor fault. The keyboard works
+throughout. **Space** pauses or resumes, **R** resets the scene and **Q**
+returns to the terminal. **1** selects paused sand letters, **2** the
+waterfall and **3** the mixed basin. Resetting or switching scenes starts
+gravity downward and keeps the control mode.
 
 ## Build and program
 
@@ -69,7 +79,7 @@ image, checks setup and hold timing, and tests the routed design from PS/2
 input to VGA pixels before publishing. Programming requires one connected
 JTAG target with one xc7a100t. It does not write flash.
 
-Connect VGA and a USB keyboard. CPU RESET restores the Phase 3 banner and
+Connect VGA and a USB keyboard. CPU RESET restores the Phase 4 banner and
 prompt. See the [development guide](docs/development.md) for tool selection,
 simulation and board checks.
 
@@ -79,7 +89,7 @@ simulation and board checks.
 | --- | --- |
 | `rtl/core`, `rtl/memory` | Pipeline, dual-port ROM, RAM and load extension |
 | `rtl/soc`, `rtl/top.v` | MMIO, clock, reset and board connections |
-| `rtl/peripherals`, `rtl/gpu` | PS/2, key queue, GPU, framebuffers, text and VGA |
+| `rtl/peripherals`, `rtl/gpu` | PS/2, key queue, ADXL362, GPU, framebuffers, text and VGA |
 | `rtl/physics` | Block traversal, gravity and material exchanges |
 | `software/boot`, `software/include` | Startup code, linker script and MMIO definitions |
 | `software/terminal` | Console and command interpreter |

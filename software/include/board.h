@@ -9,6 +9,13 @@
 #define ROW_BASE    MMIO32(0x10000008u)
 #define ROW_TITLE   (1u << 5)  // Highlight the first visible row until clear or scroll.
 #define CURSOR      MMIO32(0x1000000cu)
+#define ACCEL_SAMPLE MMIO32(0x10000010u) // Atomic snapshot, no read side effects.
+#define ACCEL_VALID (1u << 31)
+#define ACCEL_FAULT (1u << 30)
+#define ACCEL_SEQ(s) (((s) >> 24) & 63u)
+#define ACCEL_X(s)  ((int8_t)(s))
+#define ACCEL_Y(s)  ((int8_t)((s) >> 8))
+#define ACCEL_Z(s)  ((int8_t)((s) >> 16))
 #define TEXT        ((volatile uint8_t *)0x20000000u)
 #define GPU_COMMAND MMIO32(0x30000000u) // Read bit 0 for BUSY.
 #define GPU_POS     MMIO32(0x30000004u)

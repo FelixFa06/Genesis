@@ -21,7 +21,7 @@ def icarus(work, unit_only):
         options = ["-B", os.environ["IVERILOG_ROOT"]]
     for asset in (rom.ROOT / "assets").glob("*.txt"):
         shutil.copyfile(asset, work / asset.name)
-    for bench in ("tb_units", "tb_gpu", "tb_physics", "tb_top"):
+    for bench in ("tb_units", "tb_gpu", "tb_physics", "tb_adxl362", "tb_top"):
         if bench == "tb_top":
             if unit_only:
                 break
@@ -29,9 +29,11 @@ def icarus(work, unit_only):
         subprocess.run(["iverilog", *options, "-g2012", "-I", "sim", "-s", bench,
                         "-o", work / "test.vvp", "-f", "rtl/files.f", f"sim/{bench}.v"],
                        cwd=rom.ROOT, check=True)
-        output = subprocess.check_output(["vvp", "test.vvp"], cwd=work, text=True, timeout=180)
-        print(output, end="")
-        if "GENESIS PASS" not in output.splitlines():
+        # The firmware bench drives full VGA frames through several tilt changes.
+        result = subprocess.run(["vvp", "test.vvp"], cwd=work, text=True, stdout=subprocess.PIPE,
+                                timeout=600 if bench == "tb_top" else 180)
+        print(result.stdout, end="")  # Keep the failing SPI transaction or assertion visible.
+        if result.returncode or "GENESIS PASS" not in result.stdout.splitlines():
             sys.exit(f"{bench} failed")
 
 

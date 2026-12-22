@@ -1,4 +1,4 @@
-# Phase 3 architecture
+# Phase 4 architecture
 
 ```text
                    ┌───── 16 KiB ROM ─────┐
@@ -7,6 +7,7 @@
 100 MHz ÷ 4 ── RV32I pipeline ─────── data port ─── 128 KiB RAM
                                           │
 PS/2 ── scan decoder ── 32-byte FIFO ─────┤
+ADXL362 ── SPI ── latest XYZ sample ──────┤
                       millisecond timer ──┤
                                           ├── character RAM ── glyphs ──┐
                                           └── GPU ── two banks ── RGB ──┴── VGA
@@ -37,6 +38,7 @@ The original 1 KiB instruction image is incompatible with these interfaces.
 | `0x1000_0004` | LW | Unsigned uptime in ms, one tick per 25,000 SoC clocks |
 | `0x1000_0008` | SW | Bits 4:0 select the top physical row. Bit 5 highlights the first visible row in gold |
 | `0x1000_000C` | SW | Physical cell index for a blinking underline, 0xFFF hides it |
+| `0x1000_0010` | LW | ADXL362 snapshot. Bit 31 valid, 30 fault, 29:24 sequence, 23:16 Z, 15:8 Y, 7:0 X |
 | `0x2000_0000–0x2000_08BF` | SB | 32 × 70 character cells, byte per cell |
 | `0x3000_0000` | LW / SW | Read bit 0 for busy, write a command to start |
 | `0x3000_0004` | SW | Origin X in bits 9:0, Y in 25:16 |
@@ -53,6 +55,46 @@ CR (0x0D). Backspace (66) produces BS (0x08). Releases and other extended
 keys produce no text. The receiver discards a partial frame after 32,768
 idle clocks (about 1.31 ms). Frame errors clear pending E0/F0 prefixes.
 The only key queue sits between ASCII conversion and the CPU.
+
+## Tilt input
+
+[adxl362.v](../rtl/peripherals/adxl362.v) runs continuously on the 25 MHz
+clock. SPI mode 0 uses a clock enable every ten cycles for a 1.25 MHz SCLK.
+CS is active low. The first bit is ready before the first rising edge.
+MOSI shifts on falling edges and MISO passes through two synchronizer stages
+before sampling. CS setup, hold and idle each last at least one half period.
+The four LVCMOS33 pins are CS D15, SCLK F15, MOSI F14 and MISO E15.
+
+After 10 ms the controller writes 0x52 to SOFT_RESET (0x1F), waits 1 ms and
+checks the three ID bytes AD 1D F2. It writes FILTER_CTL (0x2C) = 0x13 for
+±2 g at 100 Hz with 25 Hz bandwidth, then POWER_CTL (0x2D) = 0x02 to measure.
+After 50 ms settling it polls STATUS (0x0B) at roughly 5 ms intervals.
+DATA_READY triggers a burst from 0x08. Each axis holds the high byte of a
+signed 12-bit measurement, nominally 16 mg per count. The burst publishes
+all three bytes together and increments the six-bit sequence modulo 64,
+even for identical values. A single volatile load reads the snapshot.
+Reads have no side effects and writes are ignored.
+
+Reset clears the word. A bad ID, STATUS bit 7 after configuration or 20
+consecutive empty polls (about 100 ms) clears valid and sets fault. After
+500 ms the controller retries initialization. Fault persists until a full
+sample arrives. Ignore all axes while invalid. The `tilt` command prints
+one snapshot without waiting. See the [ADXL362 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/adxl362.pdf)
+for SPI timing and register definitions.
+
+[scene.c](../software/graphics/scene.c) maps Y to horizontal and X to
+vertical, provisionally positive right and down. The stronger axis must
+reach 16 counts and exceed the other magnitude by at least six. Two
+successive observations with distinct sequence numbers must agree before
+turning. Flat, ambiguous or invalid samples cancel a pending turn and keep
+gravity unchanged. WASD selects a direction and locks out the sensor until
+T. Rebuilding a scene resets gravity to down and keeps the mode.
+
+Running frames choose gravity before STEP. Paused frames poll keys and
+refresh the preview every 16 ms or on a key. The first resumed step uses
+the preview. Rock colors 0x35–0x38 mark S/A/W/D in STEP order and 0x39
+marks the mode. Only palette writes are needed during preview. No STEP,
+framebuffer writes or flips occur while waiting.
 
 ## Timing and display
 
@@ -110,7 +152,7 @@ presents it. Each running frame issues STEP followed by PRESENT. During STEP
 one synchronous port continues VGA scanout. The other reads the same front
 bank for physics and writes the new state to the separate back bank. The
 single command slot excludes simultaneous drawing or swaps. Pausing stops
-both commands. CPU RAM, the linker layout and MMIO addresses are unchanged.
+both commands. CPU RAM, the linker layout and GPU addresses are unchanged.
 
 Only `world` assigns physical meaning to palette indices. The upper nibble
 selects air (0), sand (1), water (2) or rock (3). Swaps carry the whole byte,
