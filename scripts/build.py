@@ -12,6 +12,9 @@ import rom
 ROOT = rom.ROOT
 OUT = ROOT / "build"
 BIT = OUT / "genesis.bit"
+LEGACY_DIRS = {"boot", "build", "firmware", "fpga", "icarus", "pins", "sim", "synth", "unit"}
+FRAME_CAPTURES = {"demo.png", "words.png", "mix.png", "sand.png", "water.png"}
+OUTPUT_SUFFIXES = {".log", ".jou", ".wdb", ".vcd", ".vvp", ".bit"}
 
 
 def vivado_path():
@@ -54,16 +57,22 @@ def vivado(action, work):
                    cwd=work, check=True)
 
 
-def clean(scratch=True):
+def clean(*, before_build=False):
     if OUT.resolve() != OUT:
         sys.exit("Refusing a redirected build directory.")
     BIT.unlink(missing_ok=True)
-    # Only former outputs and interrupted scratch runs. Keep local tools and user files.
-    legacy = {"boot", "build", "firmware", "fpga", "icarus", "pins", "sim", "synth", "unit"}
-    for path in OUT.glob("*"):
-        if path.name in legacy or (scratch and path.name.startswith(".work-")):
+    if not OUT.exists():
+        return
+    for path in OUT.iterdir():
+        # A build may run alongside a simulation or redirect its log into OUT.
+        if before_build and path.name not in LEGACY_DIRS:
+            continue
+        if path.name in LEGACY_DIRS or path.name.startswith(".work-"):
             if path.is_dir() and path.resolve() == path:
                 shutil.rmtree(path)
+        elif path.suffix.lower() in OUTPUT_SUFFIXES or path.name in FRAME_CAPTURES:
+            if path.is_file() and not path.is_symlink():
+                path.unlink()
 
 
 def main():
@@ -72,7 +81,7 @@ def main():
     action = parser.parse_args().action
     if action != "prog":
         # Retire old images before compiling, even on the first build after an upgrade.
-        clean(scratch=action == "clean")
+        clean(before_build=action == "build")
         if action == "clean":
             return
     with workspace() as tmp:

@@ -12,7 +12,9 @@ python scripts/build.py clean
 
 - `build` 先撤下旧的 `build/genesis.bit`，重编 RV32I 固件，再运行综合、布局布线和建立、保持时序检查。布线后网表通过 PS/2 到 VGA 引脚仿真，才发布唯一的 `build/genesis.bit`。如果失败，先修复错误，再重新构建。
 - `prog` 用 Vivado 通过 JTAG 配置 FPGA，断电后失效。只连接一块 Nexys A7-100T。没有比特流、输入文件比它新、JTAG 目标或匹配的 xc7a100t 器件数量不为一时会停止。无需打开 GUI。源码变化后请重新 `build`。
-- `clean` 清除上板文件、遗留构建目录和中断留下的临时目录。保留 `build/linux-tools/`。无需安装 Vivado 或 GCC，也无需在每次构建前执行。请等构建、仿真或烧录结束后再清理。
+- `clean` 清除 `build/` 下的遗留构建目录和中断留下的 `.work-*` 目录，同时删除顶层的 `.bit`、`.log`、`.jou`、`.wdb`、`.vcd`、`.vvp` 文件和已知仿真截图（`demo.png`、`words.png`、`mix.png`、`sand.png`、`water.png`）。保留 `build/linux-tools/`、本地脚本和其他未识别文件。需要留存的日志和截图请先移出 `build/`。
+
+清理无需安装 Vivado 或 GCC，也无需在每次构建前执行。请等构建、仿真或烧录结束后再清理。普通 `build` 只清除旧的 `genesis.bit` 和遗留构建目录，保留日志、截图和其他进程的工作目录。
 
 固件、ROM、字模副本、实现和仿真中间文件均放在 `build/.work-*` 中，命令退出后自动回收。不要从临时目录手动烧录。构建结果和错误显示在终端。
 
