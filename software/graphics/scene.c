@@ -319,14 +319,19 @@ static void basin(unsigned scene, const char *words, unsigned layers) {
     gpu_present(layers);
 }
 
+enum { SUNNY, SHOWERS, THUNDER, STARLIT };
+
 static void sky_colors(unsigned weather) {
     static const uint16_t sky[][15] = {
-        {0x112,0x113,0x123,0x124,0x124,0x134,0x135,0x235,
-         0x245,0x246,0x346,0x356,0x456,0x567,0x667},
-        {0x112,0x122,0x123,0x223,0x234,0x234,0x235,0x345,
-         0x345,0x345,0x456,0x456,0x567,0x567,0x678},
-        {0x101,0x112,0x112,0x112,0x213,0x213,0x213,0x224,
-         0x224,0x224,0x324,0x334,0x335,0x435,0x545}
+        // Keep the horizon distinct from the slate ledges and their pale rims.
+        [SUNNY]   = {0x47d,0x58e,0x69e,0x7af,0x8bf,0x9cf,0xacf,0xadf,
+                     0xbdf,0xbef,0xcef,0xdee,0xefe,0xffe,0xffe},
+        [SHOWERS] = {0x447,0x558,0x569,0x66a,0x67a,0x78b,0x89c,0x99c,
+                     0x9ac,0xaad,0xabd,0xbcd,0xcce,0xcde,0xcde},
+        [THUNDER] = {0x101,0x112,0x112,0x112,0x213,0x213,0x213,0x224,
+                     0x224,0x224,0x325,0x335,0x336,0x436,0x537},
+        [STARLIT] = {0x112,0x113,0x123,0x124,0x124,0x134,0x135,0x235,
+                     0x245,0x246,0x346,0x356,0x456,0x567,0x667}
     };
     for (unsigned i = 0; i < 15; ++i) gpu_palette(HORIZON + i, sky[weather][i]);
 }
@@ -336,7 +341,6 @@ static void world_colors(void) {
         0x173,0x3a5,0x7d6,0xcf6,0x742,0xc85,0xe46,0xf9b,
         0xd62,0xfb4,0x96e,0xeaf,0x8ce,0xeff,0xff6
     };
-    sky_colors(0);
     for (unsigned i = 0; i < 15; ++i) gpu_palette(0xa1 + i, plants[i]);
     for (unsigned i = 0; i < 4; ++i) gpu_palette(SEED + i, 0xf96);
     gpu_palette(AIR, 0x123);
@@ -357,6 +361,7 @@ void show_world(const char *s, int story) {
     int automatic = 1;
     const char *words = *s ? s : "Hello World!";
     world_colors();
+    if (story) sky_colors(STARLIT);
     if (story && !prologue()) {
         PANEL = 0;
         gpu_present(TERMINAL);
@@ -365,7 +370,7 @@ void show_world(const char *s, int story) {
 
     for (;;) {
         unsigned layers = scene == 4 ? WORLD | SKY : WORLD;
-        sky_colors(0);
+        if (scene == 4) sky_colors(SUNNY);
         unsigned frame = 0;
         int rain = 0, sow = 0;
         int paused = scene == 1 || scene == 4;
@@ -383,6 +388,7 @@ void show_world(const char *s, int story) {
         uint32_t start = last_preview;
         for (;;) {
             enum gravity previous = direction;
+            int was_raining = rain;
             int resumed = 0;
             if (KEY_DATA & 0x100) {
                 char key = key_read();
@@ -451,6 +457,8 @@ void show_world(const char *s, int story) {
                 if (frame == 335 || frame == 375) sow = 1;
                 if (frame == 542) { rain = 0; story = 0; }
             }
+            if (scene == 4 && rain != was_raining)
+                sky_colors(rain ? SHOWERS : SUNNY);
             gpu_palette(PLAY, paused ? 0xfd8 : 0x9ed);
             gpu_palette(CLOUD, rain ? 0x5cf : 0x9ed);
             gpu_palette(SEED_KEY, sow ? 0xcf6 : 0x9ed);
