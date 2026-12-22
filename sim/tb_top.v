@@ -502,7 +502,7 @@ module tb_top;
         wait (dut.soc.graphics.cx == 164);
         check_pixel(320,340,12'hf96);
         previewing = 1;
-        switches = 12'hd44; // frozen demo speed, move season dial to winter
+        switches = 12'hd44; // paused at slow speed, move season dial to winter
         wait (dut.soc.graphics.season == 3 && dut.soc.board.winter);
         if (dut.soc.graphics.cx !== 164 || dut.soc.graphics.motion !== 0 ||
             dut.soc.controls[16:13] !== 4'hd) $fatal(1, "switch mapping");

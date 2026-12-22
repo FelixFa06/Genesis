@@ -23,7 +23,7 @@ static inline void start_time(struct world_time *t, uint32_t now, unsigned pins)
 // keyframe, with the overnight interval spanning midnight.
 static inline unsigned advance_time(struct world_time *t, uint32_t now, unsigned pins,
                                     int running, char key) {
-    static const uint8_t day_rate[] = {0,9,3,1}, year_rate[] = {0,27,6,2};
+    static const uint8_t day_rate[] = {0,1,3,9}, year_rate[] = {0,2,6,27};
     unsigned mode = CLOCK_MODE(pins), dial = SEASON_DIAL(pins);
     uint32_t dt = now - t->last;
     t->last = now;

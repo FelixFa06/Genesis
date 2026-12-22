@@ -183,9 +183,9 @@ selects the following pair of increments per elapsed millisecond.
 | Mode | Day | Year |
 | --- | --- | --- |
 | 00 | 0 | 0 |
-| 01 | 9 | 27 |
+| 01 | 1 | 2 |
 | 10 | 3 | 6 |
-| 11 | 1 | 2 |
+| 11 | 9 | 27 |
 
 This keeps both positions independent of speed. Running time also drives
 an animation counter at all speeds. Pause refreshes the timestamp and
