@@ -443,6 +443,7 @@ module tb_top;
         xyz = 24'h00003e;
         type_text("genesis g"); send(8'h5a);
         wait (dut.soc.world_on && dut.soc.graphics.sky);
+        check_pixel(0, 160, 12'h134); // blue-green title sky
         check_pixel(320, 170, 12'hfd8); // seed in title emblem
         type_text(" ");
         @(dut.soc.graphics.front);

@@ -190,7 +190,13 @@ enum { ACTIVE = 1, RUNNING = 2, PLINK = 128, CHIME = 256 };
 // A single page flip, then animate the stars and lettering through the palette.
 static int prologue(void) {
     enum { STAR = 0x90, TITLE = 0x94, IVORY, JADE, SHADE };
+    // Keep the title's blue-green bands independent of garden lighting.
+    static const uint16_t starlit[15] = {
+        0x112,0x113,0x123,0x124,0x124,0x134,0x135,0x235,
+        0x245,0x246,0x346,0x356,0x456,0x567,0x667
+    };
     static const uint16_t glow[] = {0x457,0x679,0x9ac,0xfed,0x9ac,0x679};
+    for (unsigned i = 0; i < 15; ++i) gpu_palette(HORIZON + i, starlit[i]);
     gpu_palette(TITLE, 0xfd8);
     gpu_palette(IVORY, 0xfed);
     gpu_palette(JADE, 0x8e9);
@@ -443,11 +449,7 @@ void show_world(const char *s, int story) {
     unsigned scene = story ? 4 : 1;
     int automatic = 1;
     const char *words = *s ? s : "Hello World!";
-    if (story) {
-        world_colors();
-        for (unsigned i = 0; i < 15; ++i)
-            gpu_palette(HORIZON + i, mix(0x112,0x667,i));
-    }
+    if (story) world_colors();
     if (story && !prologue()) {
         PANEL = 0;
         gpu_present(TERMINAL);
