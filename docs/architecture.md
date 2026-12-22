@@ -121,14 +121,26 @@ bottom so they stay fixed under any gravity direction.
 disjoint 2 × 2 blocks. Origins shift between passes, changing relative X/Y
 parity every eight steps to expose both diagonals. Out-of-bounds cells are
 fixed rock and never written. Each block takes four reads, one rule cycle
-and four writes. At most 161 × 121 × 9 = 175,329 clocks (7.01 ms at 25 MHz)
-fit within the 420,000 clocks per display frame. This is a cycle budget.
-The actual update rate also depends on command scheduling and presentation.
+and four writes, at most 161 × 121 × 9 = 175,329 clocks per pass.
 
 [material_rules.v](../rtl/physics/material_rules.v) rotates each block to
 downward gravity. Sand falls through air or water, water through air. Try
 vertical pairs first, then a diagonal unless two rocks seal the corner.
 Otherwise a seeded LFSR gates sideways water/air swaps. Inverse rotation
 restores screen coordinates. Each result permutes the four original bytes.
-With one write per real cell this preserves every palette count until the
-user loads a new scene. Water has no pressure or velocity state.
+With one write per real cell per pass this preserves every palette count
+until the user loads a new scene.
+
+Only steps containing water add a [water sweep](../rtl/physics/water_sweep.v)
+before clearing BUSY. It reads and writes the back bank in strips of 16
+lanes, starting at the gravity-facing edge. The strips shift by eight lanes
+on alternate steps. Water can trade with air eight lanes away if the path
+is clear and it has support or two neighbouring water cells in that direction.
+Then water drops into gaps in the row below. A pair of row registers lets
+each vacated space propagate up the column in the same pass. Sand and rocks
+never move in this pass. This approximates spreading without pressure state.
+
+At 34 clocks per strip row including one drain row per strip, the worst
+shapes cost 21 × 241 × 34 or 16 × 321 × 34 clocks. Both passes together
+take at most 349,953 clocks (14.0 ms at 25 MHz) before command and flip
+overhead, within a 420,000-clock display frame.

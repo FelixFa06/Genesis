@@ -23,29 +23,45 @@ module tb_physics;
     reg clk = 0, reset = 1, run = 0;
     always #5 clk = !clk;
     reg [7:0] src [0:N-1], dst [0:N-1];
-    reg [N-1:0] seen;
+    reg [N-1:0] seen, swept;
     reg [7:0] read_data;
     wire [16:0] addr;
     wire [7:0] write_data;
-    wire write_en, done;
+    wire write_en, done, sweep;
     physics_engine #(.WIDTH(W), .HEIGHT(H)) engine(
         .clk(clk), .reset(reset), .run(run), .gravity(gravity),
         .read_data(read_data), .addr(addr), .write_en(write_en),
-        .write_data(write_data), .done(done));
+        .write_data(write_data), .done(done), .sweep(sweep));
     always @(posedge clk) if (run) begin
         if (addr >= N) $fatal(1, "address overflow");
-        read_data <= src[addr];
+        read_data <= sweep ? dst[addr] : src[addr];
         if (write_en) begin
-            if (seen[addr]) $fatal(1, "duplicate write");
-            seen[addr] = 1;
+            if (sweep) begin
+                if (!(&seen) || swept[addr]) $fatal(1, "early or duplicate sweep write");
+                swept[addr] = 1;
+            end else begin
+                if (seen[addr]) $fatal(1, "duplicate write");
+                seen[addr] = 1;
+            end
             dst[addr] = write_data;
         end
     end
 
     integer i, j, k, copies, step;
     integer count [0:255];
+    task advance;
+        begin
+            seen = 0;
+            swept = 0;
+            @(negedge clk); #1; run = 1;
+            wait (done);
+            @(negedge clk); #1; run = 0;
+            if (!(&seen)) $fatal(1, "incomplete block pass");
+        end
+    endtask
+
     initial begin
-        #8000000;
+        #20000000;
         $fatal(1, "physics timeout");
     end
     initial begin
@@ -74,15 +90,33 @@ module tb_physics;
         example('h11000000, 'h00110000, 3);
         $display("PASS 2048 local permutations, gravity, sinking and flow");
 
-        for (i = 0; i < N; i = i + 1) src[i] = $urandom & 8'h3f;
         @(posedge clk); #1; reset = 0;
+        // A supported pool should spread beyond the immediate neighbour.
+        // A wall or sand barrier must block the same long exchange.
+        gravity = 0;
+        for (i = 0; i < N; i = i + 1) src[i] = 0;
+        for (i = 0; i < 4; i = i + 1) src[N-W+i] = 8'h21;
+        advance();
+        if (dst[N-W+8] !== 8'h21) $fatal(1, "pool did not spread");
+        for (j = 1; j <= 3; j = j + 2) begin
+            for (i = 0; i < H; i = i + 1) src[i*W+6] = j << 4;
+            repeat (2) begin
+                advance();
+                for (i = 7; i < W; i = i + 1)
+                    if (dst[N-W+i][7:4] == 2) $fatal(1, "water crossed a barrier");
+            end
+        end
+        for (i = 0; i < N; i = i + 1) src[i] = 0;
+        src[2] = 8'h11;
+        advance();
+        if (swept != 0) $fatal(1, "dry scene ran water pass");
+        $display("PASS pool spreading, solid barriers and dry bypass");
+
+        for (i = 0; i < N; i = i + 1) src[i] = $urandom & 8'h3f;
         for (step = 0; step < 1000; step = step + 1) begin
-            seen = 0;
             gravity = (step / 23) % 4;
-            @(negedge clk); #1; run = 1;
-            wait (done);
-            @(negedge clk); #1; run = 0;
-            if (!(&seen)) $fatal(1, "incomplete step %d", step);
+            advance();
+            if (!(&swept)) $fatal(1, "incomplete sweep %d", step);
             for (i = 0; i < 256; i = i + 1) count[i] = 0;
             for (i = 0; i < N; i = i + 1) begin
                 if (src[i][7:4] == 3 && dst[i] !== src[i]) $fatal(1, "rock moved at %d", i);
@@ -93,7 +127,7 @@ module tb_physics;
             for (i = 0; i < 256; i = i + 1)
                 if (count[i] != 0) $fatal(1, "step %d lost material %h", step, i);
         end
-        $display("PASS 1000 passes: every cell written once, all 256 counts conserved");
+        $display("PASS 1000 steps: every cell written once per pass, all 256 counts conserved");
         $display("GENESIS PASS");
         $finish;
     end

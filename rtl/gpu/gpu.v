@@ -45,12 +45,12 @@ module gpu(
     wire physics = state == STEP;
     wire [16:0] phys_addr;
     wire [7:0] phys_in, phys_out;
-    wire phys_write, phys_done;
+    wire phys_write, phys_done, sweep;
     physics_engine engine(.clk(clk), .reset(reset), .run(physics), .gravity(color[1:0]),
                           .read_data(phys_in), .addr(phys_addr), .write_en(phys_write),
-                          .write_data(phys_out), .done(phys_done));
+                          .write_data(phys_out), .done(phys_done), .sweep(sweep));
     world_memory mem(.clk(clk), .front(front), .draw((draw || phys_write) && !reset),
-                     .addr(physics ? phys_addr : write_addr), .physics(physics),
+                     .addr(physics ? phys_addr : write_addr), .physics(physics), .sweep(sweep),
                      .read_data(phys_in), .color(physics ? phys_out : color), .pixel(pixel),
                      .screen_x(screen_x), .screen_y(screen_y));
 
