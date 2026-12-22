@@ -80,4 +80,7 @@ if {$argv eq "pins"} {
     simulate tb_pins {routed.v} {-L unisims_ver glbl}
     return
 }
+# Show packed resources after routing, including any constant ROM optimisation.
+report_utilization
+report_timing_summary -max_paths 1
 write_bitstream genesis.bit
