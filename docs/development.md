@@ -163,9 +163,13 @@ Windows Vivado 2020.2 XSim 与 WSL Ubuntu Icarus Verilog 12 共用
 
 `--pins` 从当前源码独立生成布线后网表，无需先执行 `build`，也不读取已有的比特流。建议在阶段验收时运行。`sim/tb_pins.v` 从 PS/2 引脚发送带松键码的编辑序列，根据行场同步从 VGA 引脚核对前六行的文字像素。通过标志为 `GENESIS PINS PASS`。这是布线后网表功能仿真，不包含板外信号延迟。
 
+两个 XSim 入口都在全新的临时目录中运行。`xelab --incr` 将编译对象保留到仿真结束，
+避免 Windows 上生成模型后立即删除仍被占用的文件。不同运行之间不共享编译结果。
+
 ### Phase 6 本机记录
 
 WSL Icarus 单元测试和整机回归、Windows Vivado 2020.2 XSim RTL 整机回归均已通过。
+布线后网表功能仿真通过，PS/2 编辑输入、Phase 6 启动文字、`hello` 回显与输出共六行 VGA 像素匹配。
 WSL GCC 编译的固件占 11,132 / 16,384 字节 ROM。全分辨率 GPU 单测中，冷启动首次
 降雨与播种的 STEP 用时 336,680 个时钟周期，生成 14 粒种子和 4 滴雨。该用例将生成线遮住一半。
 Windows Vivado 2020.2 综合使用 84 个 RAMB36、1 个 RAMB18 和 3 个 DSP48E1。

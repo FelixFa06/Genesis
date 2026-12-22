@@ -41,8 +41,10 @@ close $fd
 proc simulate {bench files libraries} {
     global root
     set sim [file join $root sim]
-    exec xvlog -i $sim {*}$files [file join $sim $bench.v] >@stdout 2>@stderr
-    exec xelab -timescale 1ns/1ps -s smoke $bench {*}$libraries >@stdout 2>@stderr
+    exec xvlog -i $sim {*}$files [file join $sim $bench.v] 2>@1
+    # Keep objects in this invocation's fresh workspace until XSim exits.
+    # On Windows, parallel xelab workers can still hold files during cleanup.
+    exec xelab --incr -timescale 1ns/1ps -s smoke $bench {*}$libraries 2>@1
     set output [exec xsim smoke -R 2>@1]
     puts $output
     if {![regexp -line {^GENESIS (PINS )?PASS\r?$} $output]} { error "$bench failed" }
