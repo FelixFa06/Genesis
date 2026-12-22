@@ -353,7 +353,7 @@ static void world_colors(void) {
 }
 
 void show_world(const char *s, int story) {
-    unsigned scene = story ? 4 : *s ? 1 : 3;
+    unsigned scene = story ? 4 : 1;
     int automatic = 1;
     const char *words = *s ? s : "Hello World!";
     world_colors();

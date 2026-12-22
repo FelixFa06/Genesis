@@ -84,7 +84,8 @@ module plant_pixel(
     wire [4:0] x = left ? 5'd16 - col : col - 5'd16;
     wire [5:0] h = height[5:0];
     wire [5:0] stalk = 3 + (age > 11 ? 22 : age * 2) + hue;
-    wire [5:0] crown = 4 + age * 2;
+    // At maturity the canopy spans heights 37..61 above the root.
+    wire [5:0] crown = 4 + age * 3;
     wire [5:0] dy = h < stalk ? stalk - h : h - stalk;
     wire [5:0] cy = h < crown ? crown - h : h - crown;
     wire [4:0] radius = 2 + age[3:1] + age[3:2];
@@ -100,7 +101,7 @@ module plant_pixel(
                 rise[2:0] >= (x >> 1) && rise[2:0] <= (x >> 1) + (x == 7 ? 0 : 2);
     always @* begin
         ink = 0;
-        if (height < 52) case (kind[7:4])
+        if (height < 64) case (kind[7:4])
             5: begin
                 if (h <= blade && x <= 1) ink = left ? 4 : 2;
                 if (h + 2 <= blade && x >= (h >> 1) && x <= (h >> 1) + 1)

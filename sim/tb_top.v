@@ -229,7 +229,7 @@ module tb_top;
     initial begin
         $readmemh("scancode.txt", codes);
         await_cursor(3, 9);
-        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 7");
+        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz              ");
         check_text(1, 0, "Try genesis for the show, god to create, or help.");
         check_text(3, 0, "genesis> ");
         check_cell(2239, " ");
@@ -395,6 +395,10 @@ module tb_top;
         type_text("tilt"); enter(7);
         check_text(6, 0, "fault ");
         type_text("world"); send(8'h5a);
+        wait (dut.soc.world_on);
+        check_pixel(60, 324, 12'h899); // first ledge in 1Sand
+        if (dut.soc.graphics.palette[60] !== 12'hfd8) $fatal(1, "sand should start paused");
+        send(8'h26); // 3Mix
         wait (dut.soc.world_on && dut.soc.graphics.physics);
         if (dut.soc.graphics.palette[57] !== 12'hf83) $fatal(1, "fault indicator");
         check_pixel(180, 66, 12'hfd8);

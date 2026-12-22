@@ -8,6 +8,8 @@
                                           │
 PS/2 ── scan decoder ── 32-byte FIFO ─────┤
 ADXL362 ── SPI ── latest XYZ sample ──────┤
+Buttons + switches ── panel ──────────────┤
+                      └── LED16, J8       │
                       millisecond timer ──┤
                                           ├── character RAM ── glyphs ──┐
                                           └── GPU ── two banks ── RGB ──┴── VGA
@@ -25,10 +27,6 @@ Startup copies initialized data from its ROM load address into RAM, zeroes BSS
 and calls `main`. The linker reserves at least 4 KiB for the stack. The build
 uses RV32I/ILP32 with no relaxation or small-data addressing. It links compiler
 helpers from libgcc, with no hosted C library or OS.
-
-**Migration from the bootstrap** — the data RAM moved from zero to
-0x80000000 so C code can access literals in ROM. Rebuild old programs.
-The original 1 KiB instruction image is incompatible with these interfaces.
 
 | Byte address | Access | Meaning |
 | --- | --- | --- |
@@ -107,10 +105,10 @@ vertical, provisionally positive left and down. The stronger axis must
 reach 16 counts and exceed the other magnitude by at least six. Two
 successive observations with distinct sequence numbers must agree before
 turning. Flat, ambiguous or invalid samples cancel a pending turn and keep
-gravity unchanged. WASD selects a direction and locks out the sensor until
+gravity unchanged. In `world` and `genesis`, WASD selects a direction and locks out the sensor until
 T. Rebuilding a scene resets gravity to down and keeps the mode.
 
-Running frames choose gravity before STEP. Paused frames poll keys and
+In these two modes, running frames choose gravity before STEP. Paused frames poll keys and
 refresh the preview every 16 ms or on a key. The first resumed step uses
 the preview. Rock colors 0x35–0x38 mark S/A/W/D in STEP order and 0x39
 marks the mode. Only palette writes are needed during preview. No STEP,
@@ -269,3 +267,9 @@ cycle within 1,600 clocks. Nonzero pixels replace earlier ones. Indices
 0xA1–AF cover greens, bark, four pairs of petal shades and pollen. The
 root coordinates select hue and height, so a flower keeps its color.
 The four-petal silhouette opens over ages 13–15 to 11 × 11 cells.
+
+A mature flower spans 31–34 cells including the root. The tree crown
+center rises by three cells per age level, from height 4 to 49. Its final
+radius is 12, giving a total height of 62 cells. The renderer rejects
+heights above 63 before using the low six coordinate bits, so the canopy
+cannot repeat farther up the screen.

@@ -136,7 +136,7 @@ int main(void) {
     char line[128];
     console_clear();
     ROW_BASE = ROW_TITLE;
-    console_print("GENESIS   /   RV32I   /   25 MHz   /   Phase 7\n");
+    console_print("GENESIS   /   RV32I   /   25 MHz\n");
     console_print("Try genesis for the show, god to create, or help.\n\n");
     for (;;) {
         console_print("genesis> ");
