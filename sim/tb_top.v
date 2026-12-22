@@ -9,7 +9,12 @@ module tb_top;
     wire cs_n, sclk, mosi, miso;
     reg good_id = 1, ready = 1, config_error = 0;
     reg [23:0] xyz = 24'h00003e;
+    reg [7:0] switches = 0;
+    reg center = 0;
+    wire aud_pwm, aud_sd;
     top dut(.CLK100MHZ(clk), .CPU_RESETN(reset_n),
+            .SW(switches), .BTNU(1'b0), .BTND(1'b0), .BTNL(1'b0), .BTNR(1'b0), .BTNC(center),
+            .AUD_SD(aud_sd), .AUD_PWM(aud_pwm),
             .ACL_CSN(cs_n), .ACL_SCLK(sclk), .ACL_MOSI(mosi), .ACL_MISO(miso),
             .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data),
             .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs), .LED(led));
@@ -224,8 +229,8 @@ module tb_top;
     initial begin
         $readmemh("scancode.txt", codes);
         await_cursor(3, 9);
-        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 6");
-        check_text(1, 0, "Type genesis to grow a world. Try world [text] or help.");
+        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 7");
+        check_text(1, 0, "Try genesis for the show, god to create, or help.");
         check_text(3, 0, "genesis> ");
         check_cell(2239, " ");
         wait (dut.video.valid && dut.x == 3 && dut.y == 2);
@@ -333,7 +338,7 @@ module tb_top;
         check_text(9, 0, "game ");
         check_text(10, 0, "demo ");
         check_text(11, 0, "create [text] ");
-        check_text(12, 0, "world [text]   genesis [text] ");
+        check_text(12, 0, "world [text]   genesis [text]   god ");
         check_text(13, 0, "tilt ");
         check_text(14, 0, "help ");
         check_text(15, 0, "genesis> ");
@@ -445,12 +450,35 @@ module tb_top;
         type_text("q"); await_cursor(12, 9);
         if (dut.soc.world_on || dut.soc.graphics.sky) $fatal(1, "sky leaked");
         $display("PASS prologue, Garden, paused rain, one-shot sowing and exit");
+        switches = 8'h44; // audio on, tree tool, time stopped
+        type_text("god"); send(8'h5a);
+        wait (dut.soc.graphics.pointer);
+        check_pixel(320,340,12'hfff);
+        if (!aud_sd) $fatal(1, "audio disabled");
+        wait (aud_pwm === 1'b0);
+        wait (aud_pwm === 1'bz);
+        center = 1;
+        next_step(0);
+        if (dut.soc.graphics.color !== 8'ha0 || dut.soc.graphics.ch !== 8'h43)
+            $fatal(1, "tree placement");
+        center = 0;
+        @(dut.soc.graphics.front);
+        type_text("d");
+        wait (dut.soc.graphics.cx == 164);
+        check_pixel(320,340,12'hf96);
+        switches = 8'h6c;
+        next_step(0);
+        if (dut.soc.graphics.color !== 8'h44) $fatal(1, "storm switch");
+        type_text("q"); await_cursor(13,9);
+        if (aud_sd || aud_pwm !== 1'bz || dut.soc.graphics.pointer)
+            $fatal(1, "creator exit");
+        $display("PASS god, PWM open drain, frozen tree, live pointer and storm");
         $display("GENESIS PASS");
         $finish;
     end
 
     initial begin
-        #750000000;
+        #900000000;
         $display("FAIL timeout pc=%h cursor=%d expected=%d", dut.soc.pc, dut.soc.cursor, target_cursor);
         $finish;
     end

@@ -21,6 +21,12 @@ The SPI controller and test responder follow the
 The provisional X/Y swap follows the display axes in Digilent's
 [Nexys 4 DDR demo](https://github.com/Digilent/Nexys-4-DDR-OOB/blob/master/src/hdl/AccelDisplay.vhd#L119-L122).
 
+Phase 7 uses the switch, button, RGB LED16 and audio assignments from
+the same Digilent master constraints. The open-drain drive for J8 follows
+section 15 of the [Nexys A7 reference manual](https://digilent.com/reference/_media/reference/programmable-logic/nexys-a7/nexys-a7_rm.pdf#page=30).
+The sprite shapes and audio synthesis are procedural and need no external
+art or sound samples.
+
 Before public release, verify redistribution terms for course-provided
 code, tables, fonts and board constraints. No project-wide license has
 been selected yet.

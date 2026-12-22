@@ -4,5 +4,6 @@
 void show_landscape(void);
 void show_words(const char *s);
 void show_world(const char *s, int story);
+void show_creator(void);
 
 #endif

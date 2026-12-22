@@ -180,10 +180,11 @@ void show_words(const char *s) {
     gpu_present(TERMINAL);
 }
 
-// In world mode the high nibble is the material, the low nibble is its shade.
+// The low nibble holds a shade, seed selection or plant age.
 enum { AIR = 0, SAND = 0x10, WATER = 0x20, ROCK = 0x30, SEED = 0x40,
-       STEM = 0x50, LEAF = 0x60, FLOWER = 0x70, HORIZON = 0x80 };
+       HORIZON = 0x80 };
 enum { ARROW = ROCK + 5, TILT = ROCK + 9, CLOUD, SEED_KEY, PLAY };
+enum { ACTIVE = 1, RUNNING = 2, PLINK = 128, CHIME = 256 };
 
 // A single page flip, then animate the stars and lettering through the palette.
 static int prologue(void) {
@@ -212,6 +213,7 @@ static int prologue(void) {
     gpu_text(52, 161, "A living world on silicon", IVORY, 0);
     gpu_text(70, 211, "Space: Skip  Q: Quit", IVORY, 0);
     gpu_present(WORLD | SKY);
+    PANEL = ACTIVE | CHIME;
     uint32_t start = UPTIME_MS;
     unsigned previous = 0;
     for (;;) {
@@ -317,20 +319,26 @@ static void basin(unsigned scene, const char *words, unsigned layers) {
     gpu_present(layers);
 }
 
-static void world_colors(void) {
-    static const uint16_t sky[] = {
-        0x112,0x113,0x123,0x124,0x124,0x134,0x135,0x235,
-        0x245,0x246,0x346,0x356,0x456,0x567,0x667
+static void sky_colors(unsigned weather) {
+    static const uint16_t sky[][15] = {
+        {0x112,0x113,0x123,0x124,0x124,0x134,0x135,0x235,
+         0x245,0x246,0x346,0x356,0x456,0x567,0x667},
+        {0x112,0x122,0x123,0x223,0x234,0x234,0x235,0x345,
+         0x345,0x345,0x456,0x456,0x567,0x567,0x678},
+        {0x101,0x112,0x112,0x112,0x213,0x213,0x213,0x224,
+         0x224,0x224,0x324,0x334,0x335,0x435,0x545}
     };
-    for (unsigned i = 0; i < sizeof sky / sizeof sky[0]; ++i)
-        gpu_palette(HORIZON + i, sky[i]);
-    gpu_palette(SEED, 0xf96);
-    gpu_palette(STEM, 0x4b7);
-    for (unsigned i = 1; i <= 15; ++i) gpu_palette(STEM + i, 0xcf6);
-    gpu_palette(LEAF, 0x6e7);
-    gpu_palette(LEAF + 1, 0xae5);
-    gpu_palette(FLOWER, 0xffc);
-    gpu_palette(FLOWER + 1, 0xf8a);
+    for (unsigned i = 0; i < 15; ++i) gpu_palette(HORIZON + i, sky[weather][i]);
+}
+
+static void world_colors(void) {
+    static const uint16_t plants[] = {
+        0x173,0x3a5,0x7d6,0xcf6,0x742,0xc85,0xe46,0xf9b,
+        0xd62,0xfb4,0x96e,0xeaf,0x8ce,0xeff,0xff6
+    };
+    sky_colors(0);
+    for (unsigned i = 0; i < 15; ++i) gpu_palette(0xa1 + i, plants[i]);
+    for (unsigned i = 0; i < 4; ++i) gpu_palette(SEED + i, 0xf96);
     gpu_palette(AIR, 0x123);
     gpu_palette(SAND, 0xfd8);
     gpu_palette(SAND + 1, 0xfb4);
@@ -350,12 +358,14 @@ void show_world(const char *s, int story) {
     const char *words = *s ? s : "Hello World!";
     world_colors();
     if (story && !prologue()) {
+        PANEL = 0;
         gpu_present(TERMINAL);
         return;
     }
 
     for (;;) {
         unsigned layers = scene == 4 ? WORLD | SKY : WORLD;
+        sky_colors(0);
         unsigned frame = 0;
         int rain = 0, sow = 0;
         int paused = scene == 1 || scene == 4;
@@ -378,6 +388,7 @@ void show_world(const char *s, int story) {
                 char key = key_read();
                 if (key >= 'A' && key <= 'Z') key += 'a' - 'A';
                 if (key == 'q') {
+                    PANEL = 0;
                     gpu_present(TERMINAL);
                     return;
                 }
@@ -443,6 +454,8 @@ void show_world(const char *s, int story) {
             gpu_palette(PLAY, paused ? 0xfd8 : 0x9ed);
             gpu_palette(CLOUD, rain ? 0x5cf : 0x9ed);
             gpu_palette(SEED_KEY, sow ? 0xcf6 : 0x9ed);
+            PANEL = ACTIVE | (paused ? 0 : RUNNING) | (rain << 2) |
+                    (sow && !paused ? PLINK : 0);
             if (!paused) {
                 // Odd interval alternates the vertical block alignment.
                 unsigned effects = (rain ? RAIN : 0) | (sow ? SOW : 0) |
@@ -452,6 +465,121 @@ void show_world(const char *s, int story) {
                 sow = 0;
                 ++frame;
             }
+        }
+    }
+}
+
+// Read physical switches on entry and on changes only. Keyboard overrides
+// remain in effect until the corresponding group is moved.
+static unsigned weather_switch(unsigned pins) {
+    return pins & 32 ? 2 : (pins >> 4) & 1;
+}
+
+void show_creator(void) {
+    static const uint8_t tools[] = { SAND, ROCK + 1, WATER, SEED + 2,
+                                     SEED + 3, SEED + 1, AIR, SEED };
+    static const char labels[][5] = { "Sand","Rock","H2O","Bud","Tree","Lawn","Rub","Mix" };
+    unsigned last = PANEL, tool = last & 7, weather = weather_switch(last);
+    unsigned run = (last & 8) != 0;
+    world_colors();
+    for (;;) {
+        unsigned x = 160, y = 170, frame = 0;
+        enum gravity gravity = DOWN, candidate = DOWN;
+        unsigned seq = 64;
+        gpu_clear(AIR);
+        gpu_fill_rect(0, 0, WIDTH, 18, ROCK);
+        gpu_fill_rect(0, 222, WIDTH, 18, ROCK);
+        ledge(0, 210, WIDTH, 12);
+        gpu_fill_rect(0, 199, WIDTH, 11, SAND + 2);
+        gpu_fill_rect(0, 199, WIDTH, 3, SAND + 1);
+        unsigned col = 4;
+        for (unsigned i = 0; i < 8; ++i) {
+            gpu_text(col, 1, labels[i], ROCK + 3 + i, 0);
+            col += (i == 0 || i == 1 || i == 4 || i == 5) ? 43 : 34;
+        }
+        gpu_text(5, 223, "Sun", 0x3b, 0);
+        gpu_text(41, 223, "Rain", 0x3c, 0);
+        gpu_text(86, 223, "Storm", 0x3d, 0);
+        gpu_text(145, 223, "Run", 0x3e, 0);
+        gpu_text(181, 223, "Pause", 0x3f, 0);
+        gpu_text(238, 223, "E:Draw Q", ROCK + 2, 0);
+        int init = 1, held = 0;
+        uint32_t stamp = UPTIME_MS;
+        for (;;) {
+            unsigned old_tool = tool, old_weather = weather, before = run;
+            unsigned pins = PANEL, changed = pins ^ last;
+            last = pins;
+            if (changed & 7) tool = pins & 7;
+            if (changed & 8) run = !!(pins & 8);
+            if (changed & 48) weather = weather_switch(pins);
+            unsigned move = pins >> 8;
+            if (!init && (KEY_DATA & 0x100)) {
+                char k = key_read();
+                if (k >= 'A' && k <= 'Z') k += 'a' - 'A';
+                if (k == 'q') {
+                    PANEL = 0;
+                    gpu_present(TERMINAL);
+                    return;
+                }
+                if (k == 'r') break;
+                if (k >= '1' && k <= '8') tool = k - '1';
+                if (k == ' ') run = !run;
+                if (k == 'f') weather = (weather + 1) % 3;
+                if (k == 'w') move |= 1;
+                if (k == 's') move |= 2;
+                if (k == 'a') move |= 4;
+                if (k == 'd') move |= 8;
+                if (k == 'e') move |= 16;
+            }
+            if ((move & 1) && y >= 22) y -= 4;
+            if ((move & 2) && y < 218) y += 4;
+            if ((move & 4) && x >= 4) x -= 4;
+            if ((move & 8) && x < 316) x += 4;
+            int paint = (move & 16) && (!held || tools[tool] < SEED);
+            if (init || old_tool != tool)
+                for (unsigned i = 0; i < 8; ++i)
+                    gpu_palette(ROCK + 3 + i, i == tool ? 0xfd8 : 0x899);
+            if (init || old_weather != weather) {
+                sky_colors(weather);
+                for (unsigned i = 0; i < 3; ++i)
+                    gpu_palette(0x3b + i, i == weather ? 0x5df : 0x678);
+            }
+            if (init || before != run) {
+                gpu_palette(0x3e, run ? 0xcf6 : 0x678);
+                gpu_palette(0x3f, run ? 0x678 : 0xfd8);
+            }
+            gpu_pointer(x,y);
+            PANEL = ACTIVE | (run ? RUNNING : 0) | weather << 2 | tool << 4 |
+                    ((paint && !held) || tool != old_tool || weather != old_weather ? PLINK : 0);
+            if (init) {
+                gpu_present(WORLD | SKY | POINTER);
+                init = 0;
+                continue;
+            }
+            held = (move & 16) != 0;
+            if (!(pins & 128)) {
+                gravity = candidate = DOWN;
+                seq = 64;
+            } else {
+                uint32_t sample = ACCEL_SAMPLE;
+                if (!(sample & ACCEL_VALID)) candidate = gravity;
+                else if (seq != ACCEL_SEQ(sample)) {
+                    seq = ACCEL_SEQ(sample);
+                    enum gravity next = tilt_direction(sample, gravity);
+                    if (candidate == next) gravity = next;
+                    candidate = next;
+                }
+            }
+            if (run || paint) {
+                unsigned flags = run ? (weather ? RAIN : 0) | (weather == 2 ? STORM : 0) |
+                                       (++frame % 9 == 0 ? GROW : 0) : FROZEN;
+                if (paint) flags |= PAINT | ((unsigned)tools[tool] << 8);
+                gpu_step(gravity, flags);
+                gpu_present(WORLD | SKY | POINTER);
+            } else {
+                while (UPTIME_MS - stamp < 16 && !(KEY_DATA & 0x100)) {}
+            }
+            stamp = UPTIME_MS;
         }
     }
 }

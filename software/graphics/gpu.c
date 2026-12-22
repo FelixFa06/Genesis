@@ -64,3 +64,9 @@ void gpu_step(enum gravity direction, unsigned effects) {
     gpu_wait();
     GPU_COMMAND = STEP | (direction | effects) << 8;
 }
+
+void gpu_pointer(unsigned x, unsigned y) {
+    gpu_wait();
+    GPU_POS = pair(x, y);
+    GPU_COMMAND = 6;
+}

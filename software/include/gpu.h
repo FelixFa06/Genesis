@@ -4,9 +4,9 @@
 #include <stdint.h>
 
 enum { WIDTH = 320, HEIGHT = 240 };
-enum { WORLD = 1, TERMINAL = 2, OVERLAY = 3, SKY = 4 };
+enum { WORLD = 1, TERMINAL = 2, OVERLAY = 3, SKY = 4, POINTER = 8 };
 enum gravity { DOWN, LEFT, UP, RIGHT };
-enum { RAIN = 4, SOW = 8, GROW = 16 };
+enum { RAIN = 4, SOW = 8, GROW = 16, FROZEN = 32, STORM = 64, PAINT = 128 };
 
 void gpu_wait(void);
 void gpu_palette(uint8_t index, uint16_t rgb);
@@ -17,6 +17,7 @@ void gpu_glyph(unsigned x, unsigned y, char ch, uint8_t color, unsigned zoom);
 void gpu_text(unsigned x, unsigned y, const char *s, uint8_t color, unsigned zoom);
 void gpu_present(unsigned layers);
 void gpu_step(enum gravity direction, unsigned effects);
+void gpu_pointer(unsigned x, unsigned y);
 
 static inline void gpu_clear(uint8_t color) {
     gpu_fill_rect(0, 0, WIDTH, HEIGHT, color);

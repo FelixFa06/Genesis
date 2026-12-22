@@ -3,13 +3,13 @@ module gpu(
     input clk, reset, we,
     input [1:0] regno,
     input [31:0] data,
-    output busy,
+    output busy, sprout,
     input frame_start,
     input [9:0] screen_x, screen_y,
     output reg world_on, text_on,
     output [11:0] rgb
 );
-    localparam IDLE = 0, FILL = 1, LINE = 2, GLYPH = 3, PRESENT = 4, STEP = 5;
+    localparam IDLE = 0, FILL = 1, LINE = 2, GLYPH = 3, PRESENT = 4, STEP = 5, POINTER = 6;
     reg [2:0] state;
     assign busy = state != IDLE;
 
@@ -22,7 +22,17 @@ module gpu(
     wire [7:0] pixel;
     // Optional fixed backdrop for air. It never becomes moving material.
     wire [7:0] ink = sky && pixel == 0 ? {4'h8, screen_y[8:5]} : pixel;
-    assign rgb = palette[ink];
+    reg pointer;
+    reg [8:0] cx, cy;
+    wire [8:0] px = screen_x[9:1], py = screen_y[9:1];
+    wire [8:0] ax = px < cx ? cx - px : px - cx;
+    wire [8:0] ay = py < cy ? cy - py : py - cy;
+    wire mark = pointer && py >= 18 && py < 222 &&
+                ((ax == 5 && ay >= 3 && ay <= 5) || (ay == 5 && ax >= 3 && ax <= 5) ||
+                 (pixel == 0 && ((ax == 0 && ay <= 1) || (ay == 0 && ax <= 1))));
+    wire [3:0] sprite;
+    assign rgb = mark ? 12'hfff : palette[sprite != 0 && pixel[7:4] != 3 ?
+                                          {4'ha,sprite} : ink];
 
     // FILL and GLYPH share the row walk. Transparent font bits skip writes.
     (* rom_style = "distributed" *) reg [11:0] font [0:4095];
@@ -49,8 +59,17 @@ module gpu(
     wire [16:0] phys_addr;
     wire [7:0] phys_in, phys_out;
     wire phys_write, phys_done, sweep;
+    wire [8:0] wx, wy;
+    wire room;
+    plant_sprites plants(.clk(clk), .reset(reset), .front(front),
+        .flip(state == PRESENT && frame_start), .sprout(sprout), .room(room),
+        .capture(physics && phys_write && !sweep), .wx(wx), .wy(wy), .material(phys_out),
+        .screen_x(screen_x), .screen_y(screen_y), .ink(sprite));
     physics_engine engine(.clk(clk), .reset(reset), .run(physics), .gravity(color[1:0]),
                           .rain(color[2]), .sow(color[3]), .grow(color[4]),
+                          .frozen(color[5]), .storm(color[6]), .paint(color[7]),
+                          .brush_x(x0[8:0]), .brush_y(y0[8:0]), .material(ch),
+                          .wx(wx), .wy(wy), .room(room), .sprout(sprout),
                           .read_data(phys_in), .addr(phys_addr), .write_en(phys_write),
                           .write_data(phys_out), .done(phys_done), .sweep(sweep));
     world_memory mem(.clk(clk), .front(front), .draw((draw || phys_write) && !reset),
@@ -65,6 +84,9 @@ module gpu(
             state <= IDLE;
             front <= 0;
             sky <= 0;
+            pointer <= 0;
+            cx <= 0;
+            cy <= 0;
             world_on <= 0;
             text_on <= 1;
             x0 <= 0;
@@ -89,6 +111,7 @@ module gpu(
                         GLYPH: if (x0 < 320 && y0 < 240) state <= GLYPH;
                         PRESENT: state <= PRESENT;
                         STEP: state <= STEP;
+                        POINTER: begin cx <= x0[8:0]; cy <= y0[8:0]; end
                     endcase
                 end
                 1: begin x0 <= data[9:0]; y0 <= data[25:16]; end
@@ -116,6 +139,7 @@ module gpu(
                 world_on <= color[0];
                 text_on <= color[1];
                 sky <= color[2];
+                pointer <= color[3];
                 if (color[0]) front <= !front;
                 state <= IDLE;
             end

@@ -1,6 +1,9 @@
 module genesis_soc(
     input clk, reset,
     input acl_miso,
+    input [12:0] pins,
+    output [2:0] light,
+    output audio_enable, audio_high,
     output acl_cs_n, acl_sclk, acl_mosi,
     input [7:0] ascii,
     input key_press, frame_start,
@@ -26,6 +29,7 @@ module genesis_soc(
     wire key_sel = (addr == 32'h1000_0000);
     wire time_sel = (addr == 32'h1000_0004);
     wire accel_sel = (addr == 32'h1000_0010);
+    wire panel_sel = (addr == 32'h1000_0014);
     wire gpu_sel = addr[31:4] == 28'h3000000 && addr[1:0] == 0;
     wire text_sel = (addr[31:12] == 20'h20000 && addr[11:0] < 2240);
     wire sw = we && op == 3'b010;
@@ -65,9 +69,15 @@ module genesis_soc(
         end
     end
     wire busy, covered, world_on, text_on;
+    wire sprout;
+    wire [12:0] controls;
+    panel board(.clk(clk), .reset(reset), .pins(pins), .controls(controls),
+                .write(sw && panel_sel), .command(wdata[8:0]), .sprout(sprout),
+                .rgb(light), .audio_enable(audio_enable), .audio_high(audio_high));
     wire [11:0] text_rgb, world_rgb;
     assign rdata = key_sel ? {23'b0, key} : time_sel ? uptime :
                    accel_sel ? accel_sample :
+                   panel_sel ? {19'b0,controls} :
                    gpu_sel && addr[3:2] == 0 ? {31'b0, busy} :
                    ram_sel ? ram_data : rom_sel ? rom_data : 32'b0;
 
@@ -77,6 +87,7 @@ module genesis_soc(
                         .cursor(cursor), .blink(!uptime[9]),
                         .x(x), .y(y), .covered(covered), .rgb(text_rgb));
     gpu graphics(.clk(clk), .reset(reset), .we(sw && gpu_sel),
+                 .sprout(sprout),
                  .regno(addr[3:2]), .data(wdata), .busy(busy),
                  .frame_start(frame_start), .screen_x(x), .screen_y(y),
                  .world_on(world_on), .text_on(text_on), .rgb(world_rgb));

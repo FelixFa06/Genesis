@@ -6,6 +6,7 @@ module tb_pins;
     wire [3:0] r, g, b;
     wire hs, vs;
     top dut(.CLK100MHZ(clk), .CPU_RESETN(1'b1),
+            .SW(8'd0), .BTNU(1'b0), .BTND(1'b0), .BTNL(1'b0), .BTNR(1'b0), .BTNC(1'b0),
             .ACL_MISO(1'b0), .ACL_CSN(), .ACL_SCLK(), .ACL_MOSI(),
             .PS2_CLK(ps2_clk), .PS2_DATA(ps2_data), .LED(),
             .VGA_R(r), .VGA_G(g), .VGA_B(b), .VGA_HS(hs), .VGA_VS(vs));
@@ -57,8 +58,8 @@ module tb_pins;
         #500;
         @(posedge vs);
         repeat (33) @(posedge hs);
-        check_row(0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 6");
-        check_row(1, "Type genesis to grow a world. Try world [text] or help.");
+        check_row(0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 7");
+        check_row(1, "Try genesis for the show, god to create, or help.");
         check_row(2, "         ");
         check_row(3, "genesis> hello ");
         check_row(4, "Hello World!");

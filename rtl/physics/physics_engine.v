@@ -5,7 +5,11 @@ module physics_engine #(
 )(
     input clk, reset, run,
     input [1:0] gravity,
-    input rain, sow, grow,
+    input rain, sow, grow, storm, frozen, paint, room,
+    input [8:0] brush_x, brush_y,
+    input [7:0] material,
+    output [8:0] wx, wy,
+    output sprout,
     input [7:0] read_data,
     output [16:0] addr,
     output write_en, done,
@@ -26,6 +30,8 @@ module physics_engine #(
     wire last_y = by >= HEIGHT - 1;
     wire [1:0] slot = tick < 4 ? tick[1:0] : tick[1:0] - 1'b1;
     wire [8:0] x = bx + slot[0], y = by + slot[1];
+    assign wx = x - 1'b1;
+    assign wy = y - 1'b1;
     wire valid = x > 0 && x <= WIDTH && y > 0 && y <= HEIGHT;
     // The second pass works entirely in the back bank, before PRESENT.
     wire [16:0] flow_addr;
@@ -40,19 +46,26 @@ module physics_engine #(
     assign write_en = sweep ? flow_write : run && tick >= 5 && valid;
     // One candidate per block on a single scan line. Only fill air left
     // after movement. The same LFSR selects the column and the density.
-    wire source = y == SOURCE_Y + 1 && slot[0] == random_bits[0] && cells[31:28] == 0;
+    wire source = !frozen && y == SOURCE_Y + 1 && slot[0] == random_bits[0] && cells[31:28] == 0;
     wire seed_here = source && sow && random_bits[3:1] == 0;
-    wire drop_here = source && rain && random_bits[5:1] == 1;
-    assign write_data = sweep ? flow_data : seed_here ? 8'h40 :
+    wire drop_here = source && rain && (storm ? random_bits[3:1] == 1 : random_bits[5:1] == 1);
+    // Brush covers a 9x9 square, or a single seed. Never touch the HUD.
+    wire [8:0] dx = wx - brush_x + 9'd4, dy = wy - brush_y + 9'd4;
+    wire hit = paint && wy >= 18 && wy < 222 &&
+               (material[7:4] == 4 ? dx == 4 && dy == 4 : dx <= 8 && dy <= 8) &&
+               (material == 0 || cells[31:28] == 0);
+    assign write_data = sweep ? flow_data : hit ? material : seed_here ? 8'h40 :
                         drop_here ? 8'h21 : cells[31:24];
     assign done = sweep ? flow_done : last_block && !has_water;
 
     wire [31:0] moved, planted;
-    wire changed;
+    wire changed, born;
+    assign sprout = run && !sweep && !frozen && tick == 4 && born;
     material_rules rules(.block_in(cells), .gravity(gravity),
                          .spread(|random_bits[3:0]), .sink_seed(random_bits[6]), .block_out(moved));
     plant_rules plants(.block_in(cells), .variation(random_bits[15:8]),
-                       .grow(grow), .changed(changed), .block_out(planted));
+                       .grow(grow), .room(room), .sprout(born),
+                       .changed(changed), .block_out(planted));
 
     always @(negedge clk) begin
         if (reset) begin
@@ -75,13 +88,14 @@ module physics_engine #(
                 sweep <= 0;
             end
         end else begin
-            if (valid && ((tick < 4 && read_data[7:4] == 2) ||
-                          (tick >= 5 && drop_here))) has_water <= 1;
+            if (!frozen && valid && ((tick < 4 && read_data[7:4] == 2) ||
+                          (tick >= 5 && (drop_here || (hit && material[7:4] == 2)))))
+                has_water <= 1;
             if (tick < 4)
                 cells <= {cells[23:0], valid ? read_data : 8'h30};
             else if (tick == 4) begin
-                cells <= changed ? planted : moved;
-                random_bits <= {random_bits[14:0], random_bits[15] ^ random_bits[13] ^
+                if (!frozen) cells <= changed ? planted : moved;
+                if (!frozen) random_bits <= {random_bits[14:0], random_bits[15] ^ random_bits[13] ^
                                 random_bits[12] ^ random_bits[10]};
             end else
                 cells <= {cells[23:0], 8'b0};
@@ -91,7 +105,7 @@ module physics_engine #(
                 bx <= last_x ? start_x : bx + 2;
                 if (last_x) by <= by + 2;
                 if (last_block && has_water) sweep <= 1;
-                if (done) phase <= phase + 1'b1;
+                if (done && !frozen) phase <= phase + 1'b1;
             end else tick <= tick + 1'b1;
         end
     end

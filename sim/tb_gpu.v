@@ -25,14 +25,22 @@ module tb_gpu;
         end
     endtask
 
-    integer writes = 0, i, seeds, drops, clocks;
+    task present;
+        begin
+            store(0, 'h104);
+            frame_start = 1;
+            @(posedge clk); #1; frame_start = 0;
+        end
+    endtask
+
+    integer writes = 0, i, seeds, drops, clocks, storm_drops;
     always @(posedge clk) if (dut.draw) begin
         writes = writes + 1;
         if (dut.write_addr >= 76800) $fatal(1, "address overflow");
     end
 
     initial begin
-        #25000000; // two full clears and one wet STEP at 25 MHz
+        #85000000;
         $fatal(1, "GPU timeout");
     end
 
@@ -131,6 +139,47 @@ module tb_gpu;
         if (!seeds || !drops) $fatal(1, "empty source");
         $display("PASS sky bands and isolated wet STEP: %0d clocks, %0d seeds, %0d drops",
                  clocks, seeds, drops);
+        // A frozen brush should copy the live scene and change only its footprint.
+        draw({16'd19,16'd159}, 0, 'h10a005);
+        if (dut.mem.a[19*320+159] !== 8'h30 || dut.mem.a[18*320+160] !== 8'h10 ||
+            dut.mem.a[17*320+160] !== 0 || dut.mem.a[19*320+164] !== 0 ||
+            dut.mem.b[18*320+160] !== 0 || dut.engine.phase !== 1)
+            $fatal(1, "frozen brush boundary or stale bank");
+        $display("PASS frozen brush, rock, HUD and phase protection");
+        // Same dry front and wall. The stronger source must emit more drops
+        // for this deterministic LFSR sequence, without sowing or editing.
+        store(0, 'h4405);
+        wait (!busy);
+        storm_drops = 0;
+        for (i = 0; i < 76800; i = i + 1) begin
+            if (i >= 19*320 && i < 19*320+160) begin
+                if (dut.mem.a[i] !== 8'h30) $fatal(1, "storm hit rock");
+            end else if (dut.mem.a[i] === 8'h21) storm_drops = storm_drops + 1;
+            else if (dut.mem.a[i] !== 0) $fatal(1, "unexpected storm material");
+        end
+        if (storm_drops <= drops) $fatal(1, "storm did not intensify");
+        $display("PASS storm: %0d drops on the same dry front", storm_drops);
+
+        // Creator walkthrough: seed and water at the same paused pointer.
+        draw(0, {16'd240,16'd320}, 'h01);
+        draw({16'd199,16'd0}, {16'd41,16'd320}, 'h1001);
+        present();
+        draw({16'd198,16'd160}, 0, 'h42a005);
+        present();
+        draw({16'd198,16'd160}, 0, 'h20a005);
+        present();
+        if (dut.mem.a[198*320+160] !== 8'h42 || dut.mem.a[198*320+161] !== 8'h20)
+            $fatal(1, "watering displaced seed");
+        store(0, 'h05);
+        wait (!busy);
+        if (dut.mem.b[198*320+160] !== 8'h60 || dut.plants.shown !== 0)
+            $fatal(1, "germination or early sprite flip");
+        present();
+        if (dut.plants.shown !== 1) $fatal(1, "missing flower sprite");
+        draw({16'd198,16'd160}, 0, 'ha005);
+        present();
+        if (dut.plants.shown !== 0) $fatal(1, "erased flower still visible");
+        $display("PASS plant, water, resume, present and erase");
         $display("GENESIS PASS");
         $finish;
     end

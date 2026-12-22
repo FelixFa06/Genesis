@@ -21,7 +21,7 @@ def icarus(work, unit_only):
         options = ["-B", os.environ["IVERILOG_ROOT"]]
     for asset in (rom.ROOT / "assets").glob("*.txt"):
         shutil.copyfile(asset, work / asset.name)
-    for bench in ("tb_units", "tb_gpu", "tb_physics", "tb_adxl362", "tb_top"):
+    for bench in ("tb_garden", "tb_units", "tb_gpu", "tb_physics", "tb_adxl362", "tb_top"):
         if bench == "tb_top":
             if unit_only:
                 break

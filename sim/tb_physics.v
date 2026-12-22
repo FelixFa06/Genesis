@@ -32,7 +32,8 @@ module tb_physics;
     wire [31:0] planted;
     wire changed;
     reg [7:0] variation;
-    plant_rules plants(.block_in(block_in), .variation(variation), .grow(grow),
+    reg room = 1;
+    plant_rules plants(.block_in(block_in), .variation(variation), .grow(grow), .room(room),
                        .changed(changed), .block_out(planted));
     task life(input [31:0] start, expected, input active);
         begin
@@ -45,6 +46,8 @@ module tb_physics;
     physics_engine #(.WIDTH(W), .HEIGHT(H), .SOURCE_Y(1)) engine(
         .clk(clk), .reset(reset), .run(run), .gravity(gravity),
         .rain(rain), .sow(sow), .grow(grow),
+        .storm(1'b0), .paint(1'b0), .frozen(1'b0), .room(1'b1),
+        .brush_x(9'd0), .brush_y(9'd0), .material(8'd0),
         .read_data(read_data), .addr(addr), .write_en(write_en),
         .write_data(write_data), .done(done), .sweep(sweep));
     always @(posedge clk) if (run) begin
@@ -108,17 +111,17 @@ module tb_physics;
         variation = 8'h05;
         life('h40001010, 'h40001010, 0); // dry
         life('h40200010, 'h40200010, 0); // unsupported
-        life('h40201010, 'h5d001010, 1);
-        life('h21403012, 'h005d3012, 1);
-        life('h00005d10, 'h00005d10, 0); // wait for growth tick
+        room = 0;
+        life('h40201010, 'h40201010, 0);
+        room = 1;
+        life('h40201010, 'h60001010, 1);
+        life('h21433012, 'h00703012, 1);
+        life('h41201010, 'h50001010, 1);
+        life('h42201010, 'h60001010, 1);
+        life('h00005d10, 'h00005d10, 0);
         grow = 1;
-        life('h00005d10, 'h5c605010, 1);
-        life('h30205d10, 'h30205d10, 0);
-        life('h3020105d, 'h305c1050, 1); // drink water above
-        variation = 8'h20;
-        life('h00005110, 'h70715010, 1);
-        life('h00005010, 'h00005010, 0);
-        life('h00001055, 'h54501050, 1);
+        life('h5e607e10, 'h5f617f10, 1);
+        life('h5f6f7f10, 'h5f6f7f10, 0);
         grow = 0;
         $display("PASS 2048 local permutations, gravity, sinking and flow");
 
@@ -178,11 +181,14 @@ module tb_physics;
                 src[i] = dst[i];
             end
             if (count[1] != W) $fatal(1, "garden lost sand");
-            if (step == 39 && (count[4] == 0 || count[5] != 0 || count[2] != 0))
+            if (step == 39 && (count[4] == 0 || count[5]+count[6]+count[7] != 0 || count[2] != 0))
                 $fatal(1, "dry bed");
             if (step == 159 && count[2] == 0) $fatal(1, "missing rain");
         end
-        if (count[5] < 3 || count[6] + count[7] == 0) $fatal(1, "no mature plants");
+        copies = 0;
+        for (i = 0; i < N; i = i + 1)
+            if (src[i][7:4] >= 5 && src[i][3:0] == 15) copies = copies + 1;
+        if (copies == 0) $fatal(1, "no mature plants");
         $display("PASS dry seeds, rain, germination, growth and fixed vegetation");
         $display("GENESIS PASS");
         $finish;

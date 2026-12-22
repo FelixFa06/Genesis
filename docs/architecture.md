@@ -39,6 +39,7 @@ The original 1 KiB instruction image is incompatible with these interfaces.
 | `0x1000_0008` | SW | Bits 4:0 select the top physical row. Bit 5 highlights the first visible row in gold |
 | `0x1000_000C` | SW | Physical cell index for a blinking underline, 0xFFF hides it |
 | `0x1000_0010` | LW | ADXL362 snapshot. Bit 31 valid, 30 fault, 29:24 sequence, 23:16 Z, 15:8 Y, 7:0 X |
+| `0x1000_0014` | LW / SW | Panel. Read switches and buttons, write RGB state and sound requests |
 | `0x2000_0000–0x2000_08BF` | SB | 32 × 70 character cells, byte per cell |
 | `0x3000_0000` | LW / SW | Read bit 0 for busy, write a command to start |
 | `0x3000_0004` | SW | Origin X in bits 9:0, Y in 25:16 |
@@ -55,6 +56,25 @@ CR (0x0D). Backspace (66) produces BS (0x08). Releases and other extended
 keys produce no text. The receiver discards a partial frame after 32,768
 idle clocks (about 1.31 ms). Frame errors clear pending E0/F0 prefixes.
 The only key queue sits between ASCII conversion and the CPU.
+
+## Controls and sound
+
+[panel.v](../rtl/peripherals/panel.v) synchronizes the inputs twice.
+Each bit changes after four matching 1 ms samples. Read bits 7:0 for SW7..0,
+then bits 8 through 12 for up, down, left, right and center. Reads do not
+clear anything. The firmware polls at approximately the display rate.
+
+Writes use bit 0 for scene active, bit 1 for running, bits 3:2 for weather
+(0 clear, 1 rain, 2 storm), and bits 6:4 for the selected tool. Bits 7
+and 8 trigger a tool note and the opening tone respectively. Germination
+can retrigger a higher note once the previous envelope has decayed.
+LED16 runs at reduced duty. Amber takes priority when paused.
+
+SW6 enables J8 while a world is active. A 24-bit phase accumulator makes
+notes with a decaying envelope. Filtered LFSR noise supplies the rain bed
+only while time runs. The 8-bit PWM carrier runs at 25 MHz / 256. The
+top-level output drives A11 low or releases it to the external pull-up.
+Disabling sound deasserts AUD_SD and releases AUD_PWM.
 
 ## Tilt input
 
@@ -128,8 +148,9 @@ world are clipped. Unknown commands do nothing.
 | 1 | Fill a rectangle, one cell per cycle. Zero dimensions skip drawing. A pixel is 1 × 1 and a clear is 320 × 240 |
 | 2 | Bresenham line including both endpoints, one step per cycle |
 | 3 | Transparent 9 × 16 glyph. Bits 23:16 select the character, bits 25:24 select 1×, 2×, 4× or 8× scale |
-| 4 | Present at the next start of vertical sync. Bit 8 enables the world and swaps banks, bit 9 enables text, bit 10 enables the sky |
-| 5 | Step the current world into the back bank. Bits 9:8 select down (0), left (1), up (2) or right (3). Bits 10, 11 and 12 request rain, sowing and growth for this step |
+| 4 | Present at the next start of vertical sync. Bit 8 enables the world and swaps banks, bit 9 enables text, bit 10 enables the sky, bit 11 enables the pointer |
+| 5 | Step into the back bank. Bits 9:8 choose down (0), left (1), up (2) or right (3). Bits 10–15 request rain, sowing, growth, freeze, strong rain and painting. Bits 23:16 select brush material |
+| 6 | Latch the current origin as the live pointer position. Does not write either bank |
 
 Each BRAM bank contains 76,800 indices at `320*y+x`. GPU state advances
 on the falling edge and writes commit on the next rising edge. The front
@@ -141,8 +162,8 @@ or the original terminal background.
 
 Reset selects text only and cancels pending work. Initialize palette entries
 and draw the entire back bank before first use. Palette writes take effect
-immediately. Present stays busy until the frame boundary. The two banks are
-never copied. The demo redraws the entire scene for each flip. Selecting
+immediately. Present stays busy until the frame boundary. The demo redraws
+the entire scene for each flip. Selecting
 text alone leaves the front bank unchanged.
 
 With the sky enabled, a zero pixel displays palette entry
@@ -157,9 +178,17 @@ presents it. Each running frame issues STEP followed by PRESENT. During STEP
 one synchronous port continues VGA scanout. The other reads the same front
 bank for physics and writes the new state to the separate back bank. The
 single command slot excludes simultaneous drawing or swaps. Pausing stops
-both commands. CPU RAM, the linker layout and GPU addresses are unchanged.
+updates except for explicit edits in `god`. A frozen STEP copies the
+front cells through the block engine, skipping motion, sources, growth,
+random state advance, phase changes and water redistribution.
 
-In `world` and `genesis` the upper nibble of each index selects a material.
+Painting uses the current origin with a 9 × 9 square, clipped to rows
+18–221. It fills only air after block motion. Seeds use the center cell
+alone. Material zero explicitly erases any cell inside the square. The
+brush has priority over the sky source. Moving the pointer alone while
+paused requires no flip. A running edit can also trigger the water sweep.
+
+In `world`, `genesis` and `god` the upper nibble of each index selects a material.
 Swaps carry the whole byte. The rock strips containing the controls stay
 fixed under any gravity direction.
 
@@ -168,12 +197,11 @@ fixed under any gravity direction.
 | 0x00 | Air |
 | 0x10–12 | Sand in three shades |
 | 0x20–21 | Water and bright rain |
-| 0x30–3C | Rock, ledges, control bar and indicators |
-| 0x40 | Loose seed |
-| 0x50 | Rooted stem |
-| 0x51–5F | Growing tip with 1–15 advances left |
-| 0x60–61 | Leaves |
-| 0x70–71 | Flower center and petal |
+| 0x30–3F | Rock, ledges, control bar and indicators |
+| 0x40–43 | Mixed, grass, flower and tree seeds |
+| 0x50–5F | Grass root, age 0–15 |
+| 0x60–6F | Flower root, age 0–15 |
+| 0x70–7F | Tree root, age 0–15 |
 
 [physics_engine.v](../rtl/physics/physics_engine.v) partitions the bank into
 disjoint 2 × 2 blocks. Origins shift between passes, changing relative X/Y
@@ -188,7 +216,7 @@ vertical pairs first, then a diagonal unless two fixed cells seal the corner.
 Otherwise a seeded LFSR gates sideways water/air swaps. Inverse rotation
 restores screen coordinates. Each result permutes the four original bytes.
 With one write per real cell per pass this preserves every palette count
-in the absence of particle sources and biological events.
+in the absence of painting, particle sources and biological events.
 
 Only steps containing water add a [water sweep](../rtl/physics/water_sweep.v)
 before clearing BUSY. It reads and writes the back bank in strips of 16
@@ -208,7 +236,8 @@ overhead, within a 420,000-clock display frame.
 
 On the first pass, the engine tests the outgoing cells at world row 19,
 just below the header. The LFSR chooses one column of each two-column
-block. Sowing selects about one in eight candidates, rain one in 32.
+block. Sowing selects about one in eight candidates, rain one in 32,
+and storm rain one in eight.
 The two patterns are disjoint. Only air can receive a particle. A new
 drop also triggers the water sweep in an otherwise dry frame. The source
 stays at the top of the screen as gravity changes.
@@ -218,17 +247,25 @@ screen coordinates in parallel with the gravity rules. A biological event
 takes precedence for that block, so a particle cannot move into a cell
 claimed by a plant in the same step.
 
-* On any step, a seed directly above sand with water beside it in the
-  upper row absorbs that drop and becomes a bud with 8–15 advances left.
-* With GROW set, a tip in the lower row can extend into air or absorb
-  water above it. The old tip becomes stem. A free side cell can hold
-  a leaf or a bend. The last advance produces a leaf or a flower.
-* Germination has priority over extension. At most one tip advances per
-  block, left first. A blocked tip waits. Rooted cells stay in place
-  even if the sand underneath subsequently moves.
+On a running step a seed above sand absorbs one adjacent drop in the
+same upper row and becomes a fixed root. Every ninth running frame GROW
+increments the root age up to 15. Germination takes priority over aging
+within the block. Growth consumes no additional water. Only roots take
+part in collisions. Leaves and flowers can overlap water, and rock hides
+the artwork. Removing a root removes its entire plant on the next flip.
 
-The firmware requests growth every ninth running frame. The odd interval
-exposes both vertical alignments. No plant list, additional grid or full
-scan is required. Sand and rock counts are invariant. Water changes only
-through rain, germination and extension into water. Growth in air uses
-the bud's remaining advances and needs no further watering.
+## Plant sprites
+
+[plant_sprites.v](../rtl/gpu/plant_sprites.v) captures each root once
+during the first pass and swaps the list with the matching framebuffer.
+Each new root reserves a slot before the four writes. At 36 plants,
+remaining seeds stay loose and do not consume water. An erasure releases
+its slot on the next presentation.
+
+VGA repeats every world row twice. While scanning these two lines,
+the renderer prepares the next world row in alternating line buffers.
+It clears 320 cells and evaluates 36 × 32 sprite columns plus one pipeline
+cycle within 1,600 clocks. Nonzero pixels replace earlier ones. Indices
+0xA1–AF cover greens, bark, four pairs of petal shades and pollen. The
+root coordinates select hue and height, so a flower keeps its color.
+The four-petal silhouette opens over ages 13–15 to 11 × 11 cells.

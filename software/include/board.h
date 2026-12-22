@@ -10,6 +10,7 @@
 #define ROW_TITLE   (1u << 5)  // Highlight the first visible row until clear or scroll.
 #define CURSOR      MMIO32(0x1000000cu)
 #define ACCEL_SAMPLE MMIO32(0x10000010u) // Atomic snapshot, no read side effects.
+#define PANEL       MMIO32(0x10000014u) // Read switches/buttons, write light and sound.
 #define ACCEL_VALID (1u << 31)
 #define ACCEL_FAULT (1u << 30)
 #define ACCEL_SEQ(s) (((s) >> 24) & 63u)
