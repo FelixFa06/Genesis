@@ -67,6 +67,7 @@ module tb_physics;
 
     integer i, j, k, copies, step;
     integer count [0:255];
+    reg [31:0] noise;
     task advance;
         begin
             seen = 0;
@@ -147,7 +148,14 @@ module tb_physics;
         if (swept != 0) $fatal(1, "dry scene ran water pass");
         $display("PASS pool spreading, solid barriers and dry bypass");
 
-        for (i = 0; i < N; i = i + 1) src[i] = $urandom & 8'h3f;
+        // Use an explicit PRNG so CI runs do not depend on simulator $urandom.
+        noise = 32'h9e3779b9;
+        for (i = 0; i < N; i = i + 1) begin
+            noise = noise ^ (noise << 13);
+            noise = noise ^ (noise >> 17);
+            noise = noise ^ (noise << 5);
+            src[i] = noise[5:0];
+        end
         for (step = 0; step < 1000; step = step + 1) begin
             gravity = (step / 23) % 4;
             advance();
