@@ -1,4 +1,4 @@
-# Phase 4 architecture
+# Genesis architecture
 
 ```text
                    ┌───── 16 KiB ROM ─────┐
@@ -83,7 +83,7 @@ one snapshot without waiting. See the [ADXL362 data sheet](https://www.analog.co
 for SPI timing and register definitions.
 
 [scene.c](../software/graphics/scene.c) maps Y to horizontal and X to
-vertical, provisionally positive right and down. The stronger axis must
+vertical, provisionally positive left and down. The stronger axis must
 reach 16 counts and exceed the other magnitude by at least six. Two
 successive observations with distinct sequence numbers must agree before
 turning. Flat, ambiguous or invalid samples cancel a pending turn and keep
@@ -128,8 +128,8 @@ world are clipped. Unknown commands do nothing.
 | 1 | Fill a rectangle, one cell per cycle. Zero dimensions skip drawing. A pixel is 1 × 1 and a clear is 320 × 240 |
 | 2 | Bresenham line including both endpoints, one step per cycle |
 | 3 | Transparent 9 × 16 glyph. Bits 23:16 select the character, bits 25:24 select 1×, 2×, 4× or 8× scale |
-| 4 | Present at the next start of vertical sync. Bit 8 enables the world and swaps banks. Bit 9 enables text |
-| 5 | Step the current world into the back bank. Bits 9:8 select down (0), left (1), up (2) or right (3) |
+| 4 | Present at the next start of vertical sync. Bit 8 enables the world and swaps banks, bit 9 enables text, bit 10 enables the sky |
+| 5 | Step the current world into the back bank. Bits 9:8 select down (0), left (1), up (2) or right (3). Bits 10, 11 and 12 request rain, sowing and growth for this step |
 
 Each BRAM bank contains 76,800 indices at `320*y+x`. GPU state advances
 on the falling edge and writes commit on the next rising edge. The front
@@ -145,6 +145,11 @@ immediately. Present stays busy until the frame boundary. The two banks are
 never copied. The demo redraws the entire scene for each flip. Selecting
 text alone leaves the front bank unchanged.
 
+With the sky enabled, a zero pixel displays palette entry
+`0x80 + (VGA_y >> 5)`. The 15 bands stay aligned to the horizon while
+air moves through the simulation. All other indices use the ordinary
+palette. This option needs no extra framebuffer or CPU drawing pass.
+
 ## Physics
 
 The C application initializes the palette and draws a complete scene, then
@@ -154,10 +159,21 @@ bank for physics and writes the new state to the separate back bank. The
 single command slot excludes simultaneous drawing or swaps. Pausing stops
 both commands. CPU RAM, the linker layout and GPU addresses are unchanged.
 
-Only `world` assigns physical meaning to palette indices. The upper nibble
-selects air (0), sand (1), water (2) or rock (3). Swaps carry the whole byte,
-including its shade. Solid rock strips contain the controls at the top and
-bottom so they stay fixed under any gravity direction.
+In `world` and `genesis` the upper nibble of each index selects a material.
+Swaps carry the whole byte. The rock strips containing the controls stay
+fixed under any gravity direction.
+
+| Index | Meaning |
+| --- | --- |
+| 0x00 | Air |
+| 0x10–12 | Sand in three shades |
+| 0x20–21 | Water and bright rain |
+| 0x30–3C | Rock, ledges, control bar and indicators |
+| 0x40 | Loose seed |
+| 0x50 | Rooted stem |
+| 0x51–5F | Growing tip with 1–15 advances left |
+| 0x60–61 | Leaves |
+| 0x70–71 | Flower center and petal |
 
 [physics_engine.v](../rtl/physics/physics_engine.v) partitions the bank into
 disjoint 2 × 2 blocks. Origins shift between passes, changing relative X/Y
@@ -166,12 +182,13 @@ fixed rock and never written. Each block takes four reads, one rule cycle
 and four writes, at most 161 × 121 × 9 = 175,329 clocks per pass.
 
 [material_rules.v](../rtl/physics/material_rules.v) rotates each block to
-downward gravity. Sand falls through air or water, water through air. Try
-vertical pairs first, then a diagonal unless two rocks seal the corner.
+downward gravity. Sand falls through air or water, water through air.
+Seeds fall through air and sink through water when LFSR bit 6 is set. Try
+vertical pairs first, then a diagonal unless two fixed cells seal the corner.
 Otherwise a seeded LFSR gates sideways water/air swaps. Inverse rotation
 restores screen coordinates. Each result permutes the four original bytes.
 With one write per real cell per pass this preserves every palette count
-until the user loads a new scene.
+in the absence of particle sources and biological events.
 
 Only steps containing water add a [water sweep](../rtl/physics/water_sweep.v)
 before clearing BUSY. It reads and writes the back bank in strips of 16
@@ -186,3 +203,32 @@ At 34 clocks per strip row including one drain row per strip, the worst
 shapes cost 21 × 241 × 34 or 16 × 321 × 34 clocks. Both passes together
 take at most 349,953 clocks (14.0 ms at 25 MHz) before command and flip
 overhead, within a 420,000-clock display frame.
+
+## Rain and plants
+
+On the first pass, the engine tests the outgoing cells at world row 19,
+just below the header. The LFSR chooses one column of each two-column
+block. Sowing selects about one in eight candidates, rain one in 32.
+The two patterns are disjoint. Only air can receive a particle. A new
+drop also triggers the water sweep in an otherwise dry frame. The source
+stays at the top of the screen as gravity changes.
+
+[Plant rules](../rtl/physics/plant_rules.v) examine the original block in
+screen coordinates in parallel with the gravity rules. A biological event
+takes precedence for that block, so a particle cannot move into a cell
+claimed by a plant in the same step.
+
+* On any step, a seed directly above sand with water beside it in the
+  upper row absorbs that drop and becomes a bud with 8–15 advances left.
+* With GROW set, a tip in the lower row can extend into air or absorb
+  water above it. The old tip becomes stem. A free side cell can hold
+  a leaf or a bend. The last advance produces a leaf or a flower.
+* Germination has priority over extension. At most one tip advances per
+  block, left first. A blocked tip waits. Rooted cells stay in place
+  even if the sand underneath subsequently moves.
+
+The firmware requests growth every ninth running frame. The odd interval
+exposes both vertical alignments. No plant list, additional grid or full
+scan is required. Sand and rock counts are invariant. Water changes only
+through rain, germination and extension into water. Growth in air uses
+the bud's remaining advances and needs no further watering.

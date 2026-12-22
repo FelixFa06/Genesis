@@ -11,6 +11,7 @@ rtl/gpu/text_layer.v
 rtl/gpu/gpu.v
 rtl/gpu/world_memory.v
 rtl/physics/material_rules.v
+rtl/physics/plant_rules.v
 rtl/physics/water_sweep.v
 rtl/physics/physics_engine.v
 rtl/soc/genesis_soc.v

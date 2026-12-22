@@ -25,14 +25,14 @@ module tb_gpu;
         end
     endtask
 
-    integer writes = 0;
+    integer writes = 0, i, seeds, drops, clocks;
     always @(posedge clk) if (dut.draw) begin
         writes = writes + 1;
         if (dut.write_addr >= 76800) $fatal(1, "address overflow");
     end
 
     initial begin
-        #5000000;
+        #25000000; // two full clears and one wet STEP at 25 MHz
         $fatal(1, "GPU timeout");
     end
 
@@ -86,6 +86,51 @@ module tb_gpu;
             dut.mem.a[11*320 + 28] === 8'h2a)
             $fatal(1, "4x glyph scaling");
         $display("PASS GPU clipping, lines, mask, palette, scaling and flip");
+        store(3, 32'h0081_0456);
+        store(3, 32'h0082_0789);
+        draw({16'd16,16'd0}, {16'd17,16'd1}, 'h01);
+        draw({16'd32,16'd1}, {16'd1,16'd1}, 'h201);
+        store(0, 'h504);
+        frame_start = 1;
+        @(posedge clk); #1; frame_start = 0;
+        x = 0; y = 32; @(posedge clk); #1;
+        if (rgb !== 12'h456) $fatal(1, "sky band 1");
+        y = 64; @(posedge clk); #1;
+        if (rgb !== 12'h789) $fatal(1, "sky band 2");
+        x = 1; @(posedge clk); #1;
+        if (rgb !== 12'hfed) $fatal(1, "sky covered material");
+        // Build a dry front bank, including a wall across half the source.
+        draw(0, {16'd240,16'd320}, 'h01);
+        draw({16'd19,16'd0}, {16'd1,16'd160}, 'h3001);
+        store(0, 'h104);
+        frame_start = 1;
+        @(posedge clk); #1; frame_start = 0;
+        store(0, 'hc05); // sow and rain, gravity down
+        clocks = 0;
+        while (busy) begin
+            @(posedge clk);
+            clocks = clocks + 1;
+        end
+        if (clocks > 349954 || !dut.front) $fatal(1, "STEP budget or front changed");
+        seeds = 0;
+        drops = 0;
+        for (i = 0; i < 76800; i = i + 1) begin
+            if (i >= 19*320 && i < 19*320+160) begin
+                if (dut.mem.b[i] !== 8'h30 || dut.mem.a[i] !== 8'h30)
+                    $fatal(1, "source overwrote rock");
+            end else begin
+                if (dut.mem.b[i] !== 0) $fatal(1, "STEP damaged front");
+                case (dut.mem.a[i])
+                    8'h00: ;
+                    8'h40: seeds = seeds + 1;
+                    8'h21: drops = drops + 1;
+                    default: $fatal(1, "unexpected particle");
+                endcase
+            end
+        end
+        if (!seeds || !drops) $fatal(1, "empty source");
+        $display("PASS sky bands and isolated wet STEP: %0d clocks, %0d seeds, %0d drops",
+                 clocks, seeds, drops);
         $display("GENESIS PASS");
         $finish;
     end

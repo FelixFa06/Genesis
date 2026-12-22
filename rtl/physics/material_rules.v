@@ -2,10 +2,10 @@
 module material_rules(
     input [31:0] block_in,
     input [1:0] gravity,
-    input spread,
+    input spread, sink_seed,
     output [31:0] block_out
 );
-    localparam AIR = 0, SAND = 1, WATER = 2, ROCK = 3;
+    localparam AIR = 0, SAND = 1, WATER = 2, ROCK = 3, SEED = 4;
 
     function [31:0] rotate;
         input [31:0] cells;
@@ -24,17 +24,22 @@ module material_rules(
 
     function falls;
         input [3:0] top, bottom;
+        input sink;
         begin
             falls = (top == SAND && (bottom == AIR || bottom == WATER)) ||
-                    (top == WATER && bottom == AIR);
+                    (top == WATER && bottom == AIR) ||
+                    (top == SEED && (bottom == AIR || (bottom == WATER && sink)));
         end
     endfunction
 
     wire [7:0] a, b, c, d;
     assign {a,b,c,d} = rotate(block_in, gravity);
     wire [3:0] ta = a[7:4], tb = b[7:4], tc = c[7:4], td = d[7:4];
-    wire left_falls = falls(ta, tc);
-    wire right_falls = falls(tb, td);
+    wire left_falls = falls(ta, tc, sink_seed);
+    wire right_falls = falls(tb, td, sink_seed);
+    // A rooted plant is as solid as rock. A loose seed can still move.
+    wire sa = ta == ROCK || ta > SEED, sb = tb == ROCK || tb > SEED;
+    wire sc = tc == ROCK || tc > SEED, sd = td == ROCK || td > SEED;
     wire flow_top = spread && ((ta == WATER && tb == AIR) || (tb == WATER && ta == AIR));
     wire flow_bottom = spread && ((tc == WATER && td == AIR) || (td == WATER && tc == AIR));
     reg [31:0] result;
@@ -42,10 +47,9 @@ module material_rules(
         if (left_falls || right_falls)
             result = {left_falls ? c : a, right_falls ? d : b,
                       left_falls ? a : c, right_falls ? b : d};
-        // Two touching rocks seal a diagonal corner.
-        else if (falls(ta, td) && !(tb == ROCK && tc == ROCK))
+        else if (falls(ta, td, sink_seed) && !(sb && sc))
             result = {d,b,c,a};
-        else if (falls(tb, tc) && !(ta == ROCK && td == ROCK))
+        else if (falls(tb, tc, sink_seed) && !(sa && sd))
             result = {a,c,b,d};
         else
             result = {flow_top ? {b,a} : {a,b}, flow_bottom ? {d,c} : {c,d}};

@@ -17,10 +17,12 @@ module gpu(
     reg [9:0] x, y;
     reg [7:0] color, ch;
     reg [1:0] zoom; // 0..3 shift the glyph and its ink by 1x..8x.
-    reg front;
+    reg front, sky;
     reg [11:0] palette [0:255];
     wire [7:0] pixel;
-    assign rgb = palette[pixel];
+    // Optional fixed backdrop for air. It never becomes moving material.
+    wire [7:0] ink = sky && pixel == 0 ? {4'h8, screen_y[8:5]} : pixel;
+    assign rgb = palette[ink];
 
     // FILL and GLYPH share the row walk. Transparent font bits skip writes.
     (* rom_style = "distributed" *) reg [11:0] font [0:4095];
@@ -48,6 +50,7 @@ module gpu(
     wire [7:0] phys_in, phys_out;
     wire phys_write, phys_done, sweep;
     physics_engine engine(.clk(clk), .reset(reset), .run(physics), .gravity(color[1:0]),
+                          .rain(color[2]), .sow(color[3]), .grow(color[4]),
                           .read_data(phys_in), .addr(phys_addr), .write_en(phys_write),
                           .write_data(phys_out), .done(phys_done), .sweep(sweep));
     world_memory mem(.clk(clk), .front(front), .draw((draw || phys_write) && !reset),
@@ -61,6 +64,7 @@ module gpu(
         if (reset) begin
             state <= IDLE;
             front <= 0;
+            sky <= 0;
             world_on <= 0;
             text_on <= 1;
             x0 <= 0;
@@ -111,6 +115,7 @@ module gpu(
                 // For PRESENT the color byte carries the layer enables.
                 world_on <= color[0];
                 text_on <= color[1];
+                sky <= color[2];
                 if (color[0]) front <= !front;
                 state <= IDLE;
             end

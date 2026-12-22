@@ -5,7 +5,7 @@ module tb_physics;
     reg [1:0] gravity;
     reg spread;
     material_rules rules(.block_in(block_in), .block_out(block_out),
-                         .gravity(gravity), .spread(spread));
+                         .gravity(gravity), .spread(spread), .sink_seed(1'b1));
 
     task example(input [31:0] start, expected, input [1:0] direction);
         begin
@@ -28,8 +28,23 @@ module tb_physics;
     wire [16:0] addr;
     wire [7:0] write_data;
     wire write_en, done, sweep;
-    physics_engine #(.WIDTH(W), .HEIGHT(H)) engine(
+    reg rain = 0, sow = 0, grow = 0;
+    wire [31:0] planted;
+    wire changed;
+    reg [7:0] variation;
+    plant_rules plants(.block_in(block_in), .variation(variation), .grow(grow),
+                       .changed(changed), .block_out(planted));
+    task life(input [31:0] start, expected, input active);
+        begin
+            block_in = start;
+            #1;
+            if (changed !== active || planted !== expected)
+                $fatal(1, "plant %h -> %h, expected %h", start, planted, expected);
+        end
+    endtask
+    physics_engine #(.WIDTH(W), .HEIGHT(H), .SOURCE_Y(1)) engine(
         .clk(clk), .reset(reset), .run(run), .gravity(gravity),
+        .rain(rain), .sow(sow), .grow(grow),
         .read_data(read_data), .addr(addr), .write_en(write_en),
         .write_data(write_data), .done(done), .sweep(sweep));
     always @(posedge clk) if (run) begin
@@ -88,6 +103,23 @@ module tb_physics;
         example('h00110000, 'h11000000, 1);
         example('h00001100, 'h11000000, 2);
         example('h11000000, 'h00110000, 3);
+        example('h40202130, 'h21204030, 0);
+        example('h40503000, 'h40503000, 0);
+        variation = 8'h05;
+        life('h40001010, 'h40001010, 0); // dry
+        life('h40200010, 'h40200010, 0); // unsupported
+        life('h40201010, 'h5d001010, 1);
+        life('h21403012, 'h005d3012, 1);
+        life('h00005d10, 'h00005d10, 0); // wait for growth tick
+        grow = 1;
+        life('h00005d10, 'h5c605010, 1);
+        life('h30205d10, 'h30205d10, 0);
+        life('h3020105d, 'h305c1050, 1); // drink water above
+        variation = 8'h20;
+        life('h00005110, 'h70715010, 1);
+        life('h00005010, 'h00005010, 0);
+        life('h00001055, 'h54501050, 1);
+        grow = 0;
         $display("PASS 2048 local permutations, gravity, sinking and flow");
 
         @(posedge clk); #1; reset = 0;
@@ -128,6 +160,30 @@ module tb_physics;
                 if (count[i] != 0) $fatal(1, "step %d lost material %h", step, i);
         end
         $display("PASS 1000 steps: every cell written once per pass, all 256 counts conserved");
+        // Run real STEP passes from a dry seed bed through rain and maturity.
+        gravity = 0;
+        for (i = 0; i < N; i = i + 1) src[i] = i >= N-W ? 8'h10 : 0;
+        for (i = 0; i < 4; i = i + 1) src[W+i] = 8'h30;
+        for (step = 0; step < 400; step = step + 1) begin
+            sow = step < 8;
+            rain = step >= 40 && step < 160;
+            grow = step % 9 == 0;
+            advance();
+            for (i = 0; i < 8; i = i + 1) count[i] = 0;
+            for (i = 0; i < N; i = i + 1) begin
+                if (src[i][7:4] == 3 && dst[i] !== src[i]) $fatal(1, "source hit rock");
+                if (src[i][7:4] >= 5 && dst[i][7:4] !== src[i][7:4])
+                    $fatal(1, "uprooted plant");
+                count[dst[i][7:4]] = count[dst[i][7:4]] + 1;
+                src[i] = dst[i];
+            end
+            if (count[1] != W) $fatal(1, "garden lost sand");
+            if (step == 39 && (count[4] == 0 || count[5] != 0 || count[2] != 0))
+                $fatal(1, "dry bed");
+            if (step == 159 && count[2] == 0) $fatal(1, "missing rain");
+        end
+        if (count[5] < 3 || count[6] + count[7] == 0) $fatal(1, "no mature plants");
+        $display("PASS dry seeds, rain, germination, growth and fixed vegetation");
         $display("GENESIS PASS");
         $finish;
     end

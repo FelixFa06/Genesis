@@ -1,10 +1,11 @@
 // One full pass over even-sized banks. Each block uses four reads, one
-// permutation and four writes. The memory samples addresses on rising edges.
+// rule cycle and four writes. The memory samples addresses on rising edges.
 module physics_engine #(
-    parameter WIDTH = 320, HEIGHT = 240
+    parameter WIDTH = 320, HEIGHT = 240, SOURCE_Y = 19
 )(
     input clk, reset, run,
     input [1:0] gravity,
+    input rain, sow, grow,
     input [7:0] read_data,
     output [16:0] addr,
     output write_en, done,
@@ -37,12 +38,21 @@ module physics_engine #(
     wire last_block = run && tick == 8 && last_x && last_y;
     assign addr = sweep ? flow_addr : valid ? (y - 1) * WIDTH + x - 1 : 0;
     assign write_en = sweep ? flow_write : run && tick >= 5 && valid;
-    assign write_data = sweep ? flow_data : cells[31:24];
+    // One candidate per block on a single scan line. Only fill air left
+    // after movement. The same LFSR selects the column and the density.
+    wire source = y == SOURCE_Y + 1 && slot[0] == random_bits[0] && cells[31:28] == 0;
+    wire seed_here = source && sow && random_bits[3:1] == 0;
+    wire drop_here = source && rain && random_bits[5:1] == 1;
+    assign write_data = sweep ? flow_data : seed_here ? 8'h40 :
+                        drop_here ? 8'h21 : cells[31:24];
     assign done = sweep ? flow_done : last_block && !has_water;
 
-    wire [31:0] next_cells;
+    wire [31:0] moved, planted;
+    wire changed;
     material_rules rules(.block_in(cells), .gravity(gravity),
-                         .spread(|random_bits[3:0]), .block_out(next_cells));
+                         .spread(|random_bits[3:0]), .sink_seed(random_bits[6]), .block_out(moved));
+    plant_rules plants(.block_in(cells), .variation(random_bits[15:8]),
+                       .grow(grow), .changed(changed), .block_out(planted));
 
     always @(negedge clk) begin
         if (reset) begin
@@ -65,11 +75,12 @@ module physics_engine #(
                 sweep <= 0;
             end
         end else begin
-            if (tick < 4 && valid && read_data[7:4] == 2) has_water <= 1;
+            if (valid && ((tick < 4 && read_data[7:4] == 2) ||
+                          (tick >= 5 && drop_here))) has_water <= 1;
             if (tick < 4)
                 cells <= {cells[23:0], valid ? read_data : 8'h30};
             else if (tick == 4) begin
-                cells <= next_cells;
+                cells <= changed ? planted : moved;
                 random_bits <= {random_bits[14:0], random_bits[15] ^ random_bits[13] ^
                                 random_bits[12] ^ random_bits[10]};
             end else
