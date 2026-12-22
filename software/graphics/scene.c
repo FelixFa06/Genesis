@@ -1,6 +1,7 @@
 #include "board.h"
 #include "gpu.h"
 #include "scene.h"
+#include "world_time.h"
 
 // Dusk sky, lake, then silhouettes and highlights. Both scenes share the ink.
 enum { FAR = 14, NEAR, SHORE, NIGHT, CORAL, GOLD, LIGHT };
@@ -287,10 +288,12 @@ static void basin(unsigned scene, const char *words, unsigned layers) {
     gpu_glyph(227, 1, 'S', ARROW + DOWN, 0);
     gpu_glyph(236, 1, 'D', ARROW + RIGHT, 0);
     gpu_text(254, 1, "T:Tilt", TILT, 0);
-    gpu_text(7, 223, "F:Rain", CLOUD, 0);
-    gpu_text(70, 223, "G:Seed", SEED_KEY, 0);
-    gpu_text(133, 223, "Space", PLAY, 0);
-    gpu_text(187, 223, "R:Reset Q:Quit", ROCK + 3, 0);
+    gpu_text(4, 223, "F:", ROCK + 3, 0);
+    gpu_text(22, 223, "Rain", CLOUD, 0);
+    gpu_text(61, 223, "Snow", 0x3d, 0);
+    gpu_text(105, 223, "G:Seed", SEED_KEY, 0);
+    gpu_text(169, 223, "Space", PLAY, 0);
+    gpu_text(223, 223, "R:Reset Q", ROCK + 3, 0);
 
     if (scene == 1) {
         sand_words(words, SAND);
@@ -319,49 +322,132 @@ static void basin(unsigned scene, const char *words, unsigned layers) {
     gpu_present(layers);
 }
 
-enum { SUNNY, SHOWERS, THUNDER, STARLIT };
+// Spread RGB444 into byte lanes for one shared Q4 interpolation. The
+// weighted sum in each lane is at most 240, so no carry crosses a channel.
+static unsigned lanes(unsigned c) {
+    return ((c & 0xf00) << 8) | ((c & 0xf0) << 4) | (c & 15);
+}
 
-static void sky_colors(unsigned weather) {
-    static const uint16_t sky[][15] = {
-        // Keep the horizon distinct from the slate ledges and their pale rims.
-        [SUNNY]   = {0x47d,0x58e,0x69e,0x7af,0x8bf,0x9cf,0xacf,0xadf,
-                     0xbdf,0xbef,0xcef,0xdee,0xefe,0xffe,0xffe},
-        [SHOWERS] = {0x447,0x558,0x569,0x66a,0x67a,0x78b,0x89c,0x99c,
-                     0x9ac,0xaad,0xabd,0xbcd,0xcce,0xcde,0xcde},
-        [THUNDER] = {0x101,0x112,0x112,0x112,0x213,0x213,0x213,0x224,
-                     0x224,0x224,0x325,0x335,0x336,0x436,0x537},
-        [STARLIT] = {0x112,0x113,0x123,0x124,0x124,0x134,0x135,0x235,
-                     0x245,0x246,0x346,0x356,0x456,0x567,0x667}
+static unsigned mix(unsigned a, unsigned b, unsigned t) {
+    unsigned p = lanes(a);
+    p = (p << 4) + (lanes(b) - p) * t + 0x080808;
+    return ((p >> 12) & 0xf00) | ((p >> 8) & 0xf0) | ((p >> 4) & 15);
+}
+
+enum { SNOW = 0xb0, AUTUMN = 0xd0, STAR_INK = 0xe0, WINTER = 3 };
+static struct world_time clock_state;
+static unsigned last_light;
+
+// Keep the control bar (30, 33..3f and c0..c1) out of the lighting pass.
+static void materials(unsigned season, unsigned tint, unsigned strength) {
+    static const uint16_t greens[][4] = {
+        {0x173,0x3a5,0x7d6,0xcf6}, {0x063,0x194,0x4b4,0x9e5},
+        {0x363,0x684,0xab5,0xfd6}, {0x154,0x286,0x6b9,0xbec}
     };
-    for (unsigned i = 0; i < 15; ++i) gpu_palette(HORIZON + i, sky[weather][i]);
+    // Each run starts with its palette index.
+    static const uint16_t colors[] = {
+        SAND,0xfd8,0xfb4,0xe93, WATER,0x28c,0x5cf, ROCK+1,0x456,0x899,
+        SEED,0xf96,0xf96,0xf96,0xf96, SNOW,0xeff,
+        0xa5,0x742,0xc85,0xe46,0xf9b,0xd62,0xfb4,0x96e,0xeaf,0x8ce,0xeff,0xff6,
+        AUTUMN,0xb52,0xe82,0xfb3,0xff8,0x923,0xd43,0xf74,0xfc6,0x813,0xc23,0xe45,0xf98
+    };
+    static const uint8_t lengths[] = {3,2,2,4,1,11,12};
+    const uint16_t *p = colors;
+    for (unsigned i = 0; i < sizeof lengths; ++i) {
+        unsigned index = *p++;
+        for (unsigned j = 0; j < lengths[i]; ++j)
+            gpu_palette(index + j, mix(*p++, tint, strength));
+    }
+    for (unsigned i = 0; i < 4; ++i)
+        gpu_palette(0xa1 + i, mix(greens[season][i], tint, strength));
 }
 
 static void world_colors(void) {
-    static const uint16_t plants[] = {
-        0x173,0x3a5,0x7d6,0xcf6,0x742,0xc85,0xe46,0xf9b,
-        0xd62,0xfb4,0x96e,0xeaf,0x8ce,0xeff,0xff6
-    };
-    for (unsigned i = 0; i < 15; ++i) gpu_palette(0xa1 + i, plants[i]);
-    for (unsigned i = 0; i < 4; ++i) gpu_palette(SEED + i, 0xf96);
+    materials(0,0,0);
     gpu_palette(AIR, 0x123);
-    gpu_palette(SAND, 0xfd8);
-    gpu_palette(SAND + 1, 0xfb4);
-    gpu_palette(SAND + 2, 0xe93);
-    gpu_palette(WATER, 0x28c);
-    gpu_palette(WATER + 1, 0x5cf);
     gpu_palette(ROCK, 0x112);
-    gpu_palette(ROCK + 1, 0x456);
-    gpu_palette(ROCK + 2, 0x899);
     gpu_palette(ROCK + 3, 0x9ed);
     gpu_palette(ROCK + 4, 0xfd8);
+}
+
+static void lighting(unsigned season, unsigned weather, unsigned k, unsigned f, unsigned moon) {
+    // Zenith, horizon, ambient tint and tint strength. Keyframe 7 wraps to 0.
+    static const uint16_t keys[][4] = {
+        {0x435,0xd9c,0x649,6}, {0x967,0xffb,0xf85,4},
+        {0x58e,0xdff,0xfda,1}, {0x47d,0xdff,0xfff,0},
+        {0x57c,0xfec,0xfb7,2}, {0x835,0xfa5,0xf64,5},
+        {0x314,0xc58,0x836,6}, {0x002,0x328,0x347,7}
+    };
+    static const uint16_t sky[][3] = {
+        {0x48d,0xcff,0xffe}, {0x14e,0xaff,0xfff},
+        {0xa56,0xfd7,0xfd9}, {0x79d,0xbef,0xdce}
+    };
+    const uint16_t *a = keys[k], *b = keys[(k + 1) & 7];
+    unsigned dim = (a[3] * (16 - f) + b[3] * f + 8) >> 4;
+    unsigned influence = season == 0 ? 0 : 8 - dim;
+    unsigned top = mix(mix(a[0],b[0],f),sky[season][0],influence);
+    unsigned base = mix(mix(a[1],b[1],f),sky[season][1],influence);
+    unsigned cloud = mix(sky[season][2],base,5 + dim);
+    unsigned shade = mix(0x447,0x102,dim * 2);
+    top = mix(top,shade,weather * 4);
+    base = mix(base,shade,weather * 4);
+    cloud = mix(cloud,shade,weather * 5);
+    unsigned tint = mix(mix(a[2],b[2],f),shade,weather * 6);
+    unsigned rock = mix(0x456,tint,dim + weather);
+    unsigned rim = mix(0x899,tint,dim + weather);
+    for (unsigned i = 0; i < 15; ++i) {
+        unsigned band = mix(top,base,i + (i >> 3));
+        // RGB444 rounding can collapse a dusk band onto a ledge shade.
+        if (band == rock || band == rim) band ^= 2;
+        gpu_palette(HORIZON + i, band);
+    }
+    gpu_palette(STAR_INK,0x99d);
+    gpu_palette(STAR_INK + 1,0xffd);
+    gpu_palette(STAR_INK + 2,mix(top,moon ? 0x9be : 0xfd6,moon ? 5 : 10));
+    gpu_palette(STAR_INK + 3,mix(moon ? 0xdef : 0xffc,cloud,weather * 6));
+    gpu_palette(STAR_INK + 4,mix(cloud,top,6));
+    gpu_palette(STAR_INK + 5,cloud);
+    materials(season,tint,dim + weather);
+}
+
+static void begin_garden(void) {
+    start_time(&clock_state, UPTIME_MS, PANEL);
+    last_light = ~0u;
+}
+
+// The moon crosses from 19:00 to 05:00. Body X includes a 20-cell margin.
+static unsigned environment(unsigned pins, int running, char key, unsigned weather) {
+    struct world_time *t = &clock_state;
+    unsigned k = advance_time(t, UPTIME_MS, pins, running, key);
+    unsigned season = t->year / SEASON;
+    unsigned begin = hours[k] * HALF_HOUR;
+    unsigned end = hours[(k + 1) & 7] * HALF_HOUR + (k == 7 ? DAY : 0);
+    unsigned now = t->day + (t->day < begin ? DAY : 0);
+    unsigned f = (now - begin) * 16 / (end - begin);
+    unsigned moon = t->day < 10 * HALF_HOUR || t->day >= 38 * HALF_HOUR;
+    unsigned id = (((season * 3 + weather) * 8 + k) * 16 + f) * 2 + moon;
+    if (id != last_light) {
+        lighting(season,weather,k,f,moon);
+        last_light = id;
+    }
+    unsigned arc = moon ? (t->day + 10 * HALF_HOUR) % DAY : t->day - 10 * HALF_HOUR;
+    unsigned x = arc * 360 / ((moon ? 20 : 28) * HALF_HOUR);
+    int dx = (int)x - 180;
+    unsigned stars = k == 7 ? 3 : k == 6 ? 1 + (f >> 3) : k == 0 ? 2 - (f >> 3) : 0;
+    gpu_environment(x, 38 + (dx * dx / 200), season, (t->year / (SEASON/4)) & 3,
+                    t->animation >> 6, stars, moon, weather);
+    return season == WINTER ? PANEL_WINTER : 0;
 }
 
 void show_world(const char *s, int story) {
     unsigned scene = story ? 4 : 1;
     int automatic = 1;
     const char *words = *s ? s : "Hello World!";
-    world_colors();
-    if (story) sky_colors(STARLIT);
+    if (story) {
+        world_colors();
+        for (unsigned i = 0; i < 15; ++i)
+            gpu_palette(HORIZON + i, mix(0x112,0x667,i));
+    }
     if (story && !prologue()) {
         PANEL = 0;
         gpu_present(TERMINAL);
@@ -370,12 +456,17 @@ void show_world(const char *s, int story) {
 
     for (;;) {
         unsigned layers = scene == 4 ? WORLD | SKY : WORLD;
-        if (scene == 4) sky_colors(SUNNY);
+        if (scene == 4) {
+            begin_garden();
+            if (story) clock_state.day = 10 * HALF_HOUR;
+            environment(PANEL,0,0,0);
+        } else world_colors();
         unsigned frame = 0;
         int rain = 0, sow = 0;
         int paused = scene == 1 || scene == 4;
         int release = story;
         gpu_palette(CLOUD, 0x9ed);
+        gpu_palette(0x3d, 0x112);
         gpu_palette(SEED_KEY, 0x9ed);
         gpu_palette(PLAY, paused ? 0xfd8 : 0x9ed);
         unsigned color = tilt_color(automatic, ACCEL_SAMPLE);
@@ -388,10 +479,10 @@ void show_world(const char *s, int story) {
         uint32_t start = last_preview;
         for (;;) {
             enum gravity previous = direction;
-            int was_raining = rain;
+            char key = 0;
             int resumed = 0;
             if (KEY_DATA & 0x100) {
-                char key = key_read();
+                key = key_read();
                 if (key >= 'A' && key <= 'Z') key += 'a' - 'A';
                 if (key == 'q') {
                     PANEL = 0;
@@ -404,6 +495,7 @@ void show_world(const char *s, int story) {
                     break;
                 }
                 if (key == 'r') { story = 0; break; }
+                if (scene == 4 && (key == 'n' || key == 'c')) story = release = 0;
                 if (key == 'f' || key == 'g') {
                     story = 0;
                     release = 0;
@@ -432,7 +524,7 @@ void show_world(const char *s, int story) {
                 continue;
             }
 
-            // Preview with live palette writes only. The first step after Space
+            // Preview with live GPU registers only. The first step after Space
             // uses the direction the player saw while paused.
             last_preview = UPTIME_MS;
             uint32_t sample = ACCEL_SAMPLE;
@@ -457,12 +549,22 @@ void show_world(const char *s, int story) {
                 if (frame == 335 || frame == 375) sow = 1;
                 if (frame == 542) { rain = 0; story = 0; }
             }
-            if (scene == 4 && rain != was_raining)
-                sky_colors(rain ? SHOWERS : SUNNY);
+            unsigned winter = 0;
+            if (scene == 4) {
+                unsigned pins = PANEL;
+                if (story && SEASON_DIAL(pins) != clock_state.dial) story = release = 0;
+                if (story) {
+                    // Sunrise reaches noon in 420 running frames.
+                    if (!paused && frame <= 420) clock_state.day = 10 * HALF_HOUR + frame * 125;
+                    pins &= ~(3u << 13);
+                }
+                winter = environment(pins,!paused && !resumed,key,rain);
+            }
             gpu_palette(PLAY, paused ? 0xfd8 : 0x9ed);
-            gpu_palette(CLOUD, rain ? 0x5cf : 0x9ed);
+            gpu_palette(CLOUD, winter ? 0x112 : rain ? 0x5cf : 0x9ed);
+            gpu_palette(0x3d, winter ? (rain ? 0x5cf : 0x9ed) : 0x112);
             gpu_palette(SEED_KEY, sow ? 0xcf6 : 0x9ed);
-            PANEL = ACTIVE | (paused ? 0 : RUNNING) | (rain << 2) |
+            PANEL = ACTIVE | winter | (paused ? 0 : RUNNING) | (rain << 2) |
                     (sow && !paused ? PLINK : 0);
             if (!paused) {
                 // Odd interval alternates the vertical block alignment.
@@ -505,12 +607,16 @@ void show_creator(void) {
             gpu_text(col, 1, labels[i], ROCK + 3 + i, 0);
             col += (i == 0 || i == 1 || i == 4 || i == 5) ? 43 : 34;
         }
-        gpu_text(5, 223, "Sun", 0x3b, 0);
-        gpu_text(41, 223, "Rain", 0x3c, 0);
-        gpu_text(86, 223, "Storm", 0x3d, 0);
-        gpu_text(145, 223, "Run", 0x3e, 0);
-        gpu_text(181, 223, "Pause", 0x3f, 0);
-        gpu_text(238, 223, "E:Draw Q", ROCK + 2, 0);
+        gpu_text(4, 223, "Sun", 0x3b, 0);
+        gpu_text(39, 223, "Rain", 0x3c, 0);
+        gpu_text(81, 223, "Snow", 0xc0, 0);
+        gpu_text(122, 223, "+", 0x3d, 0);
+        gpu_text(141, 223, "Run", 0x3e, 0);
+        gpu_text(179, 223, "Pause", 0x3f, 0);
+        gpu_text(238, 223, "E:Draw Q", 0xc1, 0);
+        gpu_palette(0xc1, 0x9ed);
+        begin_garden();
+        unsigned winter = 0;
         int init = 1, held = 0;
         uint32_t stamp = UPTIME_MS;
         for (;;) {
@@ -520,9 +626,10 @@ void show_creator(void) {
             if (changed & 7) tool = pins & 7;
             if (changed & 8) run = !!(pins & 8);
             if (changed & 48) weather = weather_switch(pins);
-            unsigned move = pins >> 8;
+            unsigned move = (pins >> 8) & 31;
+            char k = 0;
             if (!init && (KEY_DATA & 0x100)) {
-                char k = key_read();
+                k = key_read();
                 if (k >= 'A' && k <= 'Z') k += 'a' - 'A';
                 if (k == 'q') {
                     PANEL = 0;
@@ -547,17 +654,21 @@ void show_creator(void) {
             if (init || old_tool != tool)
                 for (unsigned i = 0; i < 8; ++i)
                     gpu_palette(ROCK + 3 + i, i == tool ? 0xfd8 : 0x899);
-            if (init || old_weather != weather) {
-                sky_colors(weather);
-                for (unsigned i = 0; i < 3; ++i)
-                    gpu_palette(0x3b + i, i == weather ? 0x5df : 0x678);
+            unsigned previous_winter = winter;
+            winter = environment(pins,!init && run && before,k,weather);
+            if (init || old_weather != weather || previous_winter != winter) {
+                unsigned wet = weather ? 0x5df : 0x899;
+                gpu_palette(0x3b, weather ? 0x899 : 0x5df);
+                gpu_palette(0x3c, winter ? 0x112 : wet);
+                gpu_palette(0xc0, winter ? wet : 0x112);
+                gpu_palette(0x3d, weather == 2 ? 0x5df : 0x567);
             }
             if (init || before != run) {
                 gpu_palette(0x3e, run ? 0xcf6 : 0x678);
                 gpu_palette(0x3f, run ? 0x678 : 0xfd8);
             }
             gpu_pointer(x,y);
-            PANEL = ACTIVE | (run ? RUNNING : 0) | weather << 2 | tool << 4 |
+            PANEL = ACTIVE | winter | (run ? RUNNING : 0) | weather << 2 | tool << 4 |
                     ((paint && !held) || tool != old_tool || weather != old_weather ? PLINK : 0);
             if (init) {
                 gpu_present(WORLD | SKY | POINTER);

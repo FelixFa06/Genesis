@@ -29,6 +29,7 @@ module tb_physics;
     wire [7:0] write_data;
     wire write_en, done, sweep;
     reg rain = 0, sow = 0, grow = 0;
+    reg winter = 0, frozen = 0;
     wire [31:0] planted;
     wire changed;
     reg [7:0] variation;
@@ -46,7 +47,7 @@ module tb_physics;
     physics_engine #(.WIDTH(W), .HEIGHT(H), .SOURCE_Y(1)) engine(
         .clk(clk), .reset(reset), .run(run), .gravity(gravity),
         .rain(rain), .sow(sow), .grow(grow),
-        .storm(1'b0), .paint(1'b0), .frozen(1'b0), .room(1'b1),
+        .storm(1'b0), .paint(1'b0), .frozen(frozen), .winter(winter), .room(1'b1),
         .brush_x(9'd0), .brush_y(9'd0), .material(8'd0),
         .read_data(read_data), .addr(addr), .write_en(write_en),
         .write_data(write_data), .done(done), .sweep(sweep));
@@ -73,7 +74,9 @@ module tb_physics;
             seen = 0;
             swept = 0;
             @(negedge clk); #1; run = 1;
-            wait (done);
+            // Sample the settled final-write decision, including a last-cell melt.
+            @(posedge clk);
+            while (!done) @(posedge clk);
             @(negedge clk); #1; run = 0;
             if (!(&seen)) $fatal(1, "incomplete block pass");
         end
@@ -109,7 +112,17 @@ module tb_physics;
         example('h11000000, 'h00110000, 3);
         example('h40202130, 'h21204030, 0);
         example('h40503000, 'h40503000, 0);
+        example('hb0000000, 'h0000b000, 0);
+        example('h00b00000, 'hb0000000, 1);
+        example('h0000b000, 'hb0000000, 2);
+        example('hb0000000, 'h00b00000, 3);
+        example('hb0003000, 'h000030b0, 0); // slide
+        example('hb0303000, 'hb0303000, 0); // sealed corner
+        example('hb0002100, 'h2100b000, 0);
+        example('hb0003030, 'hb0003030, 0); // no lateral water motion
+        example('h1030b000, 'h0030b010, 0); // snow is mobile, not a wall
         variation = 8'h05;
+        life('h40b01010, 'h40b01010, 0);
         life('h40001010, 'h40001010, 0); // dry
         life('h40200010, 'h40200010, 0); // unsupported
         room = 0;
@@ -198,6 +211,60 @@ module tb_physics;
             if (src[i][7:4] >= 5 && src[i][3:0] == 15) copies = copies + 1;
         if (copies == 0) $fatal(1, "no mature plants");
         $display("PASS dry seeds, rain, germination, growth and fixed vegetation");
+
+        rain = 0; sow = 0; grow = 0; winter = 1;
+        for (i = 0; i < N; i = i + 1)
+            src[i] = i >= N-W ? 8'h30 : i < 4*W ? 8'hb0 : 0;
+        for (step = 0; step < 160; step = step + 1) begin
+            gravity = step / 40;
+            advance();
+            if (swept != 0) $fatal(1, "dry snow triggered sweep");
+            copies = 0;
+            for (i = 0; i < N; i = i + 1) begin
+                if (i >= N-W && dst[i] !== 8'h30) $fatal(1, "snow moved floor");
+                if (dst[i] == 8'hb0) copies = copies + 1;
+                src[i] = dst[i];
+            end
+            if (copies != 4*W) $fatal(1, "lost snow");
+            if (step == 39 && dst[N-W-1] !== 8'hb0) $fatal(1, "no accumulation");
+        end
+        // Rock shelves keep flakes stationary even as water appears.
+        // Check all 64 coordinate phases and combined mass.
+        gravity = 0;
+        for (i = 0; i < N; i = i + 1) src[i] = (i/W)%2 ? 8'h30 : 8'hb0;
+        winter = 0;
+        for (step = 0; step < 64; step = step + 1) begin
+            advance();
+            copies = 0;
+            for (i = 0; i < N; i = i + 1) begin
+                if ((i/W)%2) begin
+                    if (dst[i] !== 8'h30) $fatal(1, "thaw moved shelf");
+                end else if (dst[i] === 8'h20) copies = copies + 1;
+                else if (dst[i] !== 8'hb0) $fatal(1, "lost snow/water");
+                src[i] = dst[i];
+            end
+            if (!(&swept) || (step == 0 && (copies == 0 || copies == N/2)))
+                $fatal(1, "thaw batching");
+        end
+        if (copies != N/2) $fatal(1, "persistent snow");
+        // (15,11) hashes to 22, an even, unpadded final block.
+        for (i = 0; i < N; i = i + 1) src[i] = 0;
+        while (engine.thaw != 22) advance();
+        gravity = 0;
+        src[N-1] = 8'hb0;
+        frozen = 1; rain = 1;
+        advance();
+        if (engine.thaw !== 22 || swept != 0 || dst[N-1] !== 8'hb0)
+            $fatal(1, "frozen snow melted");
+        frozen = 0; rain = 0;
+        advance();
+        if (!(&swept)) $fatal(1, "last cell melt missed sweep");
+        copies = 0;
+        for (i = 0; i < N; i = i + 1)
+            if (dst[i] === 8'h20) copies = copies + 1;
+            else if (dst[i] !== 0) $fatal(1, "unexpected melt product");
+        if (copies != 1) $fatal(1, "first melt lost");
+        $display("PASS snow, four gravities, freeze, conservation and first melt");
         $display("GENESIS PASS");
         $finish;
     end

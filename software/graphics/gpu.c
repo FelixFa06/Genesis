@@ -1,7 +1,7 @@
 #include "board.h"
 #include "gpu.h"
 
-enum { FILL = 1, LINE, GLYPH, PRESENT, STEP };
+enum { FILL = 1, LINE, GLYPH, PRESENT, STEP, POINTER_POS, ENVIRONMENT };
 
 void gpu_wait(void) {
     while (GPU_COMMAND & 1u) {}
@@ -68,5 +68,13 @@ void gpu_step(enum gravity direction, unsigned effects) {
 void gpu_pointer(unsigned x, unsigned y) {
     gpu_wait();
     GPU_POS = pair(x, y);
-    GPU_COMMAND = 6;
+    GPU_COMMAND = POINTER_POS;
+}
+
+void gpu_environment(unsigned x, unsigned y, unsigned season, unsigned density,
+                     unsigned motion, unsigned stars, unsigned moon, unsigned weather) {
+    gpu_wait();
+    GPU_ARG = pair(x,y);
+    GPU_COMMAND = ENVIRONMENT | season << 8 | density << 10 | (motion & 2047) << 12 |
+                  stars << 23 | moon << 25 | weather << 26;
 }

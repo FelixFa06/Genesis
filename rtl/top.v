@@ -1,7 +1,7 @@
 module top(
     input CLK100MHZ, CPU_RESETN, PS2_CLK, PS2_DATA,
     input ACL_MISO,
-    input [7:0] SW,
+    input [11:0] SW,
     input BTNU, BTND, BTNL, BTNR, BTNC,
     output LED16_R, LED16_G, LED16_B, AUD_SD, AUD_PWM,
     output ACL_CSN, ACL_SCLK, ACL_MOSI,
@@ -30,7 +30,7 @@ module top(
     // J8 has an external pull-up. Never drive A11 high.
     assign AUD_PWM = audio_high ? 1'bz : 1'b0;
     genesis_soc soc(.clk(clk), .reset(reset), .ascii(ascii), .key_press(key_press),
-                    .pins({BTNC,BTNR,BTNL,BTND,BTNU,SW}),
+                    .pins({SW[11:8],BTNC,BTNR,BTNL,BTND,BTNU,SW[7:0]}),
                     .light({LED16_R,LED16_G,LED16_B}), .audio_enable(AUD_SD), .audio_high(audio_high),
                     .acl_miso(ACL_MISO), .acl_cs_n(ACL_CSN),
                     .acl_sclk(ACL_SCLK), .acl_mosi(ACL_MOSI),

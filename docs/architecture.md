@@ -25,7 +25,8 @@ instruction port. Keep all executable code in ROM.
 The stack starts at 0x80020000, aligned to 16 bytes, and grows downward.
 Startup copies initialized data from its ROM load address into RAM, zeroes BSS
 and calls `main`. The linker reserves at least 4 KiB for the stack. The build
-uses RV32I/ILP32 with no relaxation or small-data addressing. It links compiler
+uses RV32I/ILP32 with size and link-time optimization (`-Os -flto`), no
+relaxation or small-data addressing. It links compiler
 helpers from libgcc, with no hosted C library or OS.
 
 | Byte address | Access | Meaning |
@@ -41,7 +42,7 @@ helpers from libgcc, with no hosted C library or OS.
 | `0x2000_0000–0x2000_08BF` | SB | 32 × 70 character cells, byte per cell |
 | `0x3000_0000` | LW / SW | Read bit 0 for busy, write a command to start |
 | `0x3000_0004` | SW | Origin X in bits 9:0, Y in 25:16 |
-| `0x3000_0008` | SW | Width and height, or line endpoint, packed like the origin |
+| `0x3000_0008` | SW | Width and height, line endpoint or orbital coordinates packed like the origin |
 | `0x3000_000C` | SW | Index in bits 23:16, RGB444 in 11:0. Live palette shared by both banks |
 
 Unmapped reads return zero and unmapped writes are ignored. Keep MMIO accesses
@@ -59,18 +60,23 @@ The only key queue sits between ASCII conversion and the CPU.
 
 [panel.v](../rtl/peripherals/panel.v) synchronizes the inputs twice.
 Each bit changes after four matching 1 ms samples. Read bits 7:0 for SW7..0,
-then bits 8 through 12 for up, down, left, right and center. Reads do not
-clear anything. The firmware polls at approximately the display rate.
+then bits 8 through 12 for up, down, left, right and center. Bits 14:13
+carry SW9:8 (speed) and bits 16:15 carry SW11:10 (season dial). The
+[Nexys A7 schematic](https://digilent.com/reference/_media/programmable-logic/nexys-a7/nexys-a7-d3-sch.pdf)
+and [100T master constraints](https://github.com/Digilent/digilent-xdc/blob/master/Nexys-A7-100T-Master.xdc)
+place SW8 and SW9 at T8 and U8 with LVCMOS18. SW10 and SW11 use R16
+and T13 with LVCMOS33. Reads do not clear anything.
 
 Writes use bit 0 for scene active, bit 1 for running, bits 3:2 for weather
-(0 clear, 1 rain, 2 storm), and bits 6:4 for the selected tool. Bits 7
-and 8 trigger a tool note and the opening tone respectively. Germination
+(0 clear, 1 light, 2 heavy), and bits 6:4 for the selected tool. Bits 7
+and 8 trigger a tool note and the opening tone respectively. Bit 9 selects
+the softer winter wind filter for snow. Germination
 can retrigger a higher note once the previous envelope has decayed.
 LED16 runs at reduced duty. Amber takes priority when paused.
 
 SW6 enables J8 while a world is active. A 24-bit phase accumulator makes
-notes with a decaying envelope. Filtered LFSR noise supplies the rain bed
-only while time runs. The 8-bit PWM carrier runs at 25 MHz / 256. The
+notes with a decaying envelope. Filtered LFSR noise supplies the weather
+sound while physics runs, including at speed 00. The 8-bit PWM carrier runs at 25 MHz / 256. The
 top-level output drives A11 low or releases it to the external pull-up.
 Disabling sound deasserts AUD_SD and releases AUD_PWM.
 
@@ -111,7 +117,7 @@ T. Rebuilding a scene resets gravity to down and keeps the mode.
 In these two modes, running frames choose gravity before STEP. Paused frames poll keys and
 refresh the preview every 16 ms or on a key. The first resumed step uses
 the preview. Rock colors 0x35–0x38 mark S/A/W/D in STEP order and 0x39
-marks the mode. Only palette writes are needed during preview. No STEP,
+marks the mode. Preview uses live palette and environment writes. No STEP,
 framebuffer writes or flips occur while waiting.
 
 ## Timing and display
@@ -147,8 +153,9 @@ world are clipped. Unknown commands do nothing.
 | 2 | Bresenham line including both endpoints, one step per cycle |
 | 3 | Transparent 9 × 16 glyph. Bits 23:16 select the character, bits 25:24 select 1×, 2×, 4× or 8× scale |
 | 4 | Present at the next start of vertical sync. Bit 8 enables the world and swaps banks, bit 9 enables text, bit 10 enables the sky, bit 11 enables the pointer |
-| 5 | Step into the back bank. Bits 9:8 choose down (0), left (1), up (2) or right (3). Bits 10–15 request rain, sowing, growth, freeze, strong rain and painting. Bits 23:16 select brush material |
+| 5 | Step into the back bank. Bits 9:8 choose down (0), left (1), up (2) or right (3). Bits 10–15 request precipitation, sowing, growth, freeze, strong precipitation and painting. Bits 23:16 select brush material |
 | 6 | Latch the current origin as the live pointer position. Does not write either bank |
+| 7 | ENVIRONMENT. Latch the orbital position from ARG and the fields below from the command. Leaves the brush origin and both banks untouched |
 
 Each BRAM bank contains 76,800 indices at `320*y+x`. GPU state advances
 on the falling edge and writes commit on the next rising edge. The front
@@ -164,10 +171,53 @@ immediately. Present stays busy until the frame boundary. The demo redraws
 the entire scene for each flip. Selecting
 text alone leaves the front bank unchanged.
 
-With the sky enabled, a zero pixel displays palette entry
-`0x80 + (VGA_y >> 5)`. The 15 bands stay aligned to the horizon while
-air moves through the simulation. All other indices use the ordinary
-palette. This option needs no extra framebuffer or CPU drawing pass.
+### Garden clock and scanout
+
+[world_time.h](../software/include/world_time.h) uses unsigned differences
+of consecutive UPTIME_MS samples. A day spans 180,000 units. A season
+spans 1,080,000 units, with the year wrapping after four seasons. SW9:8
+selects the following pair of increments per elapsed millisecond.
+
+| Mode | Day | Year |
+| --- | --- | --- |
+| 00 | 0 | 0 |
+| 01 | 9 | 27 |
+| 10 | 3 | 6 |
+| 11 | 1 | 2 |
+
+This keeps both positions independent of speed. Running time also drives
+an animation counter at all speeds. Pause refreshes the timestamp and
+discards elapsed time, including the interval before resume. N advances
+the day to the next keyframe. C advances to the start of the next season.
+A change of SW11:10 selects the corresponding season and takes precedence
+over C. Entry samples the dial without applying it. The opening script
+drives the spring clock from 05:00 to noon over 420 running frames, then
+holds noon through the last scripted weather event.
+
+The firmware writes ARG with (world X + 20, world Y) for the sun or moon.
+The margin lets the disk enter from off screen. Opcode 7 updates live
+state while the GPU is idle. Reset or PRESENT with SKY clear disables
+the decorations and restores spring for subsequent steps.
+
+| Command bits | Field |
+| --- | --- |
+| 9:8 | Spring, summer, autumn or winter (0–3). Winter also selects the snow source and inhibits thaw |
+| 11:10 | Quarter of the current season, used for summer canopy growth |
+| 22:12 | Running animation time in 64 ms ticks modulo 2048 |
+| 24:23 | Star density 0–3 |
+| 25 | 0 sun, 1 moon |
+| 27:26 | Cloud cover 0–2 from the weather setting. STEP controls particle emission |
+
+Eight light keyframes interpolate across midnight. Firmware updates the
+live RGB444 palette on changes of the interpolation step, season, weather
+or celestial body. RGB channels occupy separate byte lanes during the
+weighted sum. The 15 background bands start at `0x80 + (VGA_y >> 5)`.
+The title uses the bands alone. [sky_layer.v](../rtl/gpu/sky_layer.v)
+adds fixed stars, a stepped disk and halo, then drifting clouds (E0–E5).
+Only sky-enabled air pixels reveal this layer. Rock masks the plant
+sprites. The outlined pointer and native text have priority. UI colors
+stay outside the ambient lighting pass. The first three worlds restore
+the original material palette when selected.
 
 ## Physics
 
@@ -200,6 +250,8 @@ fixed under any gravity direction.
 | 0x50–5F | Grass root, age 0–15 |
 | 0x60–6F | Flower root, age 0–15 |
 | 0x70–7F | Tree root, age 0–15 |
+| 0xB0 | Snow |
+| 0xC0–C1 | Fixed creator footer labels, independent of rock lighting |
 
 [physics_engine.v](../rtl/physics/physics_engine.v) partitions the bank into
 disjoint 2 × 2 blocks. Origins shift between passes, changing relative X/Y
@@ -208,21 +260,21 @@ fixed rock and never written. Each block takes four reads, one rule cycle
 and four writes, at most 161 × 121 × 9 = 175,329 clocks per pass.
 
 [material_rules.v](../rtl/physics/material_rules.v) rotates each block to
-downward gravity. Sand falls through air or water, water through air.
+downward gravity. Sand and snow fall through air or water, water through air.
 Seeds fall through air and sink through water when LFSR bit 6 is set. Try
 vertical pairs first, then a diagonal unless two fixed cells seal the corner.
 Otherwise a seeded LFSR gates sideways water/air swaps. Inverse rotation
 restores screen coordinates. Each result permutes the four original bytes.
 With one write per real cell per pass this preserves every palette count
-in the absence of painting, particle sources and biological events.
+in the absence of painting, particle sources, thaw and biological events.
 
-Only steps containing water add a [water sweep](../rtl/physics/water_sweep.v)
+Only running steps writing water add a [water sweep](../rtl/physics/water_sweep.v)
 before clearing BUSY. It reads and writes the back bank in strips of 16
 lanes, starting at the gravity-facing edge. The strips shift by eight lanes
 on alternate steps. Water can trade with air eight lanes away if the path
 is clear and it has support or two neighbouring water cells in that direction.
 Then water drops into gaps in the row below. A pair of row registers lets
-each vacated space propagate up the column in the same pass. Sand and rocks
+each vacated space propagate up the column in the same pass. Sand, snow and rocks
 never move in this pass. This approximates spreading without pressure state.
 
 At 34 clocks per strip row including one drain row per strip, the worst
@@ -239,6 +291,17 @@ and storm rain one in eight.
 The two patterns are disjoint. Only air can receive a particle. A new
 drop also triggers the water sweep in an otherwise dry frame. The source
 stays at the top of the screen as gravity changes.
+
+In winter the same candidates emit snow. Snow can slide diagonally and
+pile up. It cannot hydrate seeds, reserve root slots or enter the water
+sweep as a fluid. Outside winter, the outgoing cell converts from B0 to
+20 if `x[5:0] XOR {y[2:0],y[5:3]}` matches the six-bit running step
+counter. Each stationary flake therefore melts within 64 running steps.
+Motion can change its phase. The water detector includes the final
+outgoing cell of the pass, so the first melt can start the sweep immediately.
+The next block pass can use that water for germination. Frozen painting
+skips both sources and thaw. With sources, edits and germination excluded,
+the combined water and snow count is conserved.
 
 [Plant rules](../rtl/physics/plant_rules.v) examine the original block in
 screen coordinates in parallel with the gravity rules. A biological event
@@ -272,6 +335,14 @@ The four-petal silhouette opens over ages 13–15 to 11 × 11 cells.
 
 A mature flower spans 31–34 cells including the root. The tree crown
 center rises by three cells per age level, from height 4 to 49. Its final
-radius is 12, giving a total height of 62 cells. The renderer rejects
+spring radius is 12, giving a total height of 62 cells. The renderer rejects
 heights above 63 before using the low six coordinate bits, so the canopy
 cannot repeat farther up the screen.
+
+The line buffers store five ink bits. In summer the crown fills out in
+four stages within the same 32 × 64 window. A stable coordinate hash
+selects evergreens or one of three autumn ramps (D0–DB), a direction
+and a phase for drifting leaves and petals. They shrink and disappear
+above the root without creating cells. Winter hides deciduous crowns
+and reduces evergreen radii. These choices leave physical ages, root
+capacity, depth order and the number of columns per line unchanged.

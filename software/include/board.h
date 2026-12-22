@@ -11,6 +11,9 @@
 #define CURSOR      MMIO32(0x1000000cu)
 #define ACCEL_SAMPLE MMIO32(0x10000010u) // Atomic snapshot, no read side effects.
 #define PANEL       MMIO32(0x10000014u) // Read switches/buttons, write light and sound.
+#define CLOCK_MODE(p) (((p) >> 13) & 3u) // SW9:8 above the five buttons
+#define SEASON_DIAL(p) (((p) >> 15) & 3u) // SW11:10, use changes only
+#define PANEL_WINTER (1u << 9)
 #define ACCEL_VALID (1u << 31)
 #define ACCEL_FAULT (1u << 30)
 #define ACCEL_SEQ(s) (((s) >> 24) & 63u)

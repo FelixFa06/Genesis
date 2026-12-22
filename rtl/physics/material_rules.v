@@ -5,7 +5,7 @@ module material_rules(
     input spread, sink_seed,
     output [31:0] block_out
 );
-    localparam AIR = 0, SAND = 1, WATER = 2, ROCK = 3, SEED = 4;
+    localparam AIR = 0, SAND = 1, WATER = 2, ROCK = 3, SEED = 4, SNOW = 11;
 
     function [31:0] rotate;
         input [31:0] cells;
@@ -26,7 +26,7 @@ module material_rules(
         input [3:0] top, bottom;
         input sink;
         begin
-            falls = (top == SAND && (bottom == AIR || bottom == WATER)) ||
+            falls = ((top == SAND || top == SNOW) && (bottom == AIR || bottom == WATER)) ||
                     (top == WATER && bottom == AIR) ||
                     (top == SEED && (bottom == AIR || (bottom == WATER && sink)));
         end
@@ -38,8 +38,11 @@ module material_rules(
     wire left_falls = falls(ta, tc, sink_seed);
     wire right_falls = falls(tb, td, sink_seed);
     // A rooted plant is as solid as rock. A loose seed can still move.
-    wire sa = ta == ROCK || ta > SEED, sb = tb == ROCK || tb > SEED;
-    wire sc = tc == ROCK || tc > SEED, sd = td == ROCK || td > SEED;
+    function solid;
+        input [3:0] t;
+        solid = t == ROCK || (t > SEED && t != SNOW);
+    endfunction
+    wire sa = solid(ta), sb = solid(tb), sc = solid(tc), sd = solid(td);
     wire flow_top = spread && ((ta == WATER && tb == AIR) || (tb == WATER && ta == AIR));
     wire flow_bottom = spread && ((tc == WATER && td == AIR) || (td == WATER && tc == AIR));
     reg [31:0] result;

@@ -29,9 +29,10 @@ def icarus(work, unit_only):
         subprocess.run(["iverilog", *options, "-g2012", "-I", "sim", "-s", bench,
                         "-o", work / "test.vvp", "-f", "rtl/files.f", f"sim/{bench}.v"],
                        cwd=rom.ROOT, check=True)
-        # The firmware bench drives full VGA frames through several tilt changes.
+        # The firmware bench drives full VGA frames through the garden scenarios.
+        # Simulating dozens of frames takes several minutes on slower hosts.
         result = subprocess.run(["vvp", "test.vvp"], cwd=work, text=True, stdout=subprocess.PIPE,
-                                timeout=600 if bench == "tb_top" else 180)
+                                timeout=1800 if bench == "tb_top" else 180)
         print(result.stdout, end="")  # Keep the failing SPI transaction or assertion visible.
         if result.returncode or "GENESIS PASS" not in result.stdout.splitlines():
             sys.exit(f"{bench} failed")

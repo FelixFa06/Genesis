@@ -40,7 +40,7 @@ module tb_gpu;
     end
 
     initial begin
-        #85000000;
+        #115000000;
         $fatal(1, "GPU timeout");
     end
 
@@ -107,6 +107,30 @@ module tb_gpu;
         if (rgb !== 12'h789) $fatal(1, "sky band 2");
         x = 1; @(posedge clk); #1;
         if (rgb !== 12'hfed) $fatal(1, "sky covered material");
+        // ARG + ENVIRONMENT must leave the brush origin and both banks alone.
+        store(3, 32'h00e3_0ffc);
+        store(2, {16'd32,16'd20});
+        store(0, 'h07);
+        x = 0; @(posedge clk); #1;
+        if (rgb !== 12'hffc || dut.front || dut.x0 !== 1 || dut.y0 !== 32)
+            $fatal(1, "live sun or origin");
+        x = 1; @(posedge clk); #1;
+        if (rgb !== 12'hfed || dut.mem.a[32*320] !== 0 || dut.mem.a[32*320+1] !== 2)
+            $fatal(1, "decoration contaminated world");
+        x = 160; y = 92;
+        store(2, {16'd46,16'd100});
+        store(0, 'h07);
+        if (dut.backdrop !== 8'he5) $fatal(1, "cloud did not eclipse sun");
+        store(0, (512 << 12) | 7);
+        if (dut.backdrop !== 8'he3) $fatal(1, "cloud did not drift");
+        x = 164;
+        store(0, (1 << 25) | (512 << 12) | 7);
+        if (dut.backdrop !== 8'he2) $fatal(1, "moon silhouette");
+        x = 0; y = 0;
+        store(0, (3 << 23) | 7);
+        if (dut.backdrop !== 8'he1) $fatal(1, "night star");
+        store(0, (3 << 23) | (1 << 26) | 7);
+        if (dut.backdrop !== 8'h80) $fatal(1, "rain did not obscure star");
         // Build a dry front bank, including a wall across half the source.
         draw(0, {16'd240,16'd320}, 'h01);
         draw({16'd19,16'd0}, {16'd1,16'd160}, 'h3001);
@@ -159,6 +183,37 @@ module tb_gpu;
         end
         if (storm_drops <= drops) $fatal(1, "storm did not intensify");
         $display("PASS storm: %0d drops on the same dry front", storm_drops);
+        store(0, 'h307); // Winter, strong precipitation. The front is still dry.
+        store(0, 'h4405);
+        clocks = 0;
+        while (busy) begin
+            @(posedge clk); clocks = clocks + 1;
+            if (dut.sweep) $fatal(1, "snow started water pass");
+        end
+        drops = 0;
+        for (i = 0; i < 76800; i = i + 1) begin
+            if (i >= 19*320 && i < 19*320+160) begin
+                if (dut.mem.a[i] !== 8'h30) $fatal(1, "snow overwrote rock");
+            end else begin
+                if (dut.mem.b[i] !== 0) $fatal(1, "snow changed front");
+                if (dut.mem.a[i] === 8'hb0 && i/320 == 19) drops = drops + 1;
+                else if (dut.mem.a[i] !== 0) $fatal(1, "winter source");
+            end
+        end
+        if (!drops || clocks > 175330 || dut.plants.pending != 0)
+            $fatal(1, "snow count, pass budget or false root");
+        store(0, 'h405);
+        wait (!busy);
+        storm_drops = drops;
+        drops = 0;
+        for (i = 19*320+160; i < 20*320; i = i + 1)
+            if (dut.mem.a[i] === 8'hb0) drops = drops + 1;
+        if (drops >= storm_drops) $fatal(1, "snow intensity");
+        draw({16'd30,16'd100}, 0, 'h10e405); // Frozen brush with precipitation enabled
+        for (i = 19*320+160; i < 20*320; i = i + 1)
+            if (dut.mem.a[i] !== 0) $fatal(1, "frozen snowfall");
+        if (dut.mem.a[30*320+100] !== 8'h10) $fatal(1, "winter paint");
+        $display("PASS winter source and frozen painting");
 
         // Creator walkthrough: seed and water at the same paused pointer.
         draw(0, {16'd240,16'd320}, 'h01);

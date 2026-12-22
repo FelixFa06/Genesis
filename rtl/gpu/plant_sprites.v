@@ -5,9 +5,11 @@ module plant_sprites(
     input clk, reset, front, flip, capture, sprout,
     input [8:0] wx, wy,
     input [7:0] material,
+    input [1:0] season, density,
+    input [5:0] motion,
     input [9:0] screen_x, screen_y,
     output room,
-    output [3:0] ink
+    output [4:0] ink
 );
     localparam LIMIT = 36;
     reg [24:0] roots [0:127];
@@ -27,7 +29,7 @@ module plant_sprites(
         end
     end
 
-    (* ram_style = "distributed" *) reg [3:0] lines [0:1023];
+    (* ram_style = "distributed" *) reg [4:0] lines [0:1023];
     // Fixed depth key per pixel so overlaps do not depend on capture order.
     (* ram_style = "distributed" *) reg [16:0] depth [0:1023];
     reg [10:0] cycle;
@@ -42,10 +44,12 @@ module plant_sprites(
     reg [7:0] height, kind;
     reg [8:0] dest;
     reg [1:0] hue;
+    reg [5:0] signature;
     reg [16:0] key;
     reg valid;
-    wire [3:0] paint;
-    plant_pixel art(.col(col), .height(height), .kind(kind), .hue(hue), .ink(paint));
+    wire [4:0] paint;
+    plant_pixel art(.col(col), .height(height), .kind(kind), .hue(hue),
+        .signature(signature), .season(season), .density(density), .motion(motion), .ink(paint));
     always @(posedge clk) begin
         if (reset) begin
             cycle <= 1600;
@@ -72,6 +76,7 @@ module plant_sprites(
                 height <= ry - target;
                 kind <= plant;
                 hue <= rx[1:0] ^ ry[2:1];
+                signature <= rx[5:0] ^ {rx[8:6],rx[5:3]} ^ {ry[2:0],ry[5:3]};
                 key <= {ry, rx};
             end
         end
@@ -86,7 +91,9 @@ module plant_pixel(
     input [4:0] col,
     input [7:0] height, kind,
     input [1:0] hue,
-    output reg [3:0] ink
+    input [5:0] signature, motion,
+    input [1:0] season, density,
+    output reg [4:0] ink
 );
     wire [3:0] age = kind[3:0];
     wire left = col < 16;
@@ -97,9 +104,23 @@ module plant_pixel(
     wire [5:0] crown = 4 + age * 3;
     wire [5:0] dy = h < stalk ? stalk - h : h - stalk;
     wire [5:0] cy = h < crown ? crown - h : h - crown;
-    wire [4:0] radius = 2 + age[3:1] + age[3:2];
+    wire evergreen = signature[1:0] == 0;
+    wire [4:0] base = 2 + age[3:1] + age[3:2];
+    wire [4:0] radius = season == 3 ? base - (base >> 2) :
+                        season == 1 ? base + density[1] + (&density) : base;
     wire [5:0] blade = 2 + (age > 8 ? 8 : age) + hue[0];
     wire [3:0] petal = 7 + {hue,1'b0};
+    // Three four-color ramps in the second sprite palette. Evergreen
+    // foliage keeps the green ramp, even among the autumn trees.
+    wire [1:0] autumn = signature[1:0] - 1'b1;
+    wire [5:0] drift = motion + signature;
+    wire [5:0] origin = kind[7:4] == 7 ? crown : stalk;
+    wire [3:0] sway = drift[3] ? 7 - drift[2:0] : drift[2:0];
+    wire [4:0] offset_x = (kind[7:4] == 7 ? 5'd8 : 5'd4) + (sway >> 1);
+    wire shedding = (kind[7:4] == 7 && age >= 6 && !evergreen) ||
+                    (kind[7:4] == 6 && age >= 13);
+    wire falling = shedding && left == signature[3] && h + drift == {1'b0,origin} &&
+                   (x == offset_x || (x == offset_x + 1 && h >= 6));
     // Mirror this quarter of the flower around the centre. The notches
     // reach the outline so the four petals read clearly on a VGA screen.
     wire lobe = (x <= 1 && dy <= 5) || (dy <= 1 && x <= 5) ||
@@ -132,14 +153,18 @@ module plant_pixel(
                 if (age >= 7 && h < crown && cy >= 5 && cy <= 12 &&
                     x + cy >= 12 && x + cy <= 13) ink = 6;
                 // Clustered canopy with a shaded lower edge and sunlit flecks.
-                if (x <= radius + (cy < 4 ? 2 : 0) && cy <= radius &&
-                    x + cy <= radius + (radius >> 1)) begin
+                if ((season != 3 || evergreen) && x <= 15 &&
+                    x <= radius + (cy < 4 ? 2 : 0) && cy <= radius &&
+                    x + cy <= radius + (radius >> 1) + (season == 1 && density != 0)) begin
                     ink = h < crown ? 1 : 2;
                     if (h >= crown && (left || x + cy < radius)) ink = 3;
                     if (h > crown && left && (col[2:1] ^ h[2:1]) == hue && cy > 2) ink = 4;
                     if (h < crown && cy < 6 && (col[2] ^ h[1])) ink = 2;
+                    if (season == 2 && !evergreen) ink = {1'b1,autumn,2'b00} + ink - 1'b1;
                 end
             end
         endcase
+        if (season == 2 && height < 64 && h > 0 && ink == 0 && falling)
+            ink = kind[7:4] == 7 ? {1'b1,autumn,2'b10} : petal + 1'b1;
     end
 endmodule

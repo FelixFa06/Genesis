@@ -1,7 +1,7 @@
 module genesis_soc(
     input clk, reset,
     input acl_miso,
-    input [12:0] pins,
+    input [16:0] pins,
     output [2:0] light,
     output audio_enable, audio_high,
     output acl_cs_n, acl_sclk, acl_mosi,
@@ -70,14 +70,14 @@ module genesis_soc(
     end
     wire busy, covered, world_on, text_on;
     wire sprout;
-    wire [12:0] controls;
+    wire [16:0] controls;
     panel board(.clk(clk), .reset(reset), .pins(pins), .controls(controls),
-                .write(sw && panel_sel), .command(wdata[8:0]), .sprout(sprout),
+                .write(sw && panel_sel), .command(wdata[9:0]), .sprout(sprout),
                 .rgb(light), .audio_enable(audio_enable), .audio_high(audio_high));
     wire [11:0] text_rgb, world_rgb;
     assign rdata = key_sel ? {23'b0, key} : time_sel ? uptime :
                    accel_sel ? accel_sample :
-                   panel_sel ? {19'b0,controls} :
+                   panel_sel ? {15'b0,controls} :
                    gpu_sel && addr[3:2] == 0 ? {31'b0, busy} :
                    ram_sel ? ram_data : rom_sel ? rom_data : 32'b0;
 

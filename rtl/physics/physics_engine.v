@@ -5,7 +5,7 @@ module physics_engine #(
 )(
     input clk, reset, run,
     input [1:0] gravity,
-    input rain, sow, grow, storm, frozen, paint, room,
+    input rain, sow, grow, storm, frozen, paint, room, winter,
     input [8:0] brush_x, brush_y,
     input [7:0] material,
     output [8:0] wx, wy,
@@ -17,6 +17,7 @@ module physics_engine #(
     output [7:0] write_data
 );
     reg [3:0] tick, phase;
+    reg [5:0] thaw;
     reg [8:0] bx, by;
     reg [31:0] cells;
     reg [15:0] random_bits;
@@ -54,9 +55,17 @@ module physics_engine #(
     wire hit = paint && wy >= 18 && wy < 222 &&
                (material[7:4] == 4 ? dx == 4 && dy == 4 : dx <= 8 && dy <= 8) &&
                (material == 0 || cells[31:28] == 0);
-    assign write_data = sweep ? flow_data : hit ? material : seed_here ? 8'h40 :
-                        drop_here ? 8'h21 : cells[31:24];
-    assign done = sweep ? flow_done : last_block && !has_water;
+    // Melt after motion. Each stationary cell gets one turn per 64 running
+    // passes. Newly melted water participates in this frame's sweep.
+    wire [5:0] patch_id = wx[5:0] ^ {wy[2:0],wy[5:3]};
+    wire melt = !winter && !frozen && cells[31:28] == 4'hb && patch_id == thaw;
+    wire [7:0] particle = winter ? 8'hb0 : 8'h21;
+    wire [7:0] outgoing = hit ? material : seed_here ? 8'h40 :
+                          drop_here ? particle : melt ? 8'h20 : cells[31:24];
+    assign write_data = sweep ? flow_data : outgoing;
+    // Include the very last write, even when all preceding cells were dry.
+    wire wet = has_water || (!frozen && valid && tick >= 5 && outgoing[7:4] == 2);
+    assign done = sweep ? flow_done : last_block && !wet;
 
     wire [31:0] moved, planted;
     wire changed, born;
@@ -72,6 +81,7 @@ module physics_engine #(
             has_water <= 0;
             sweep <= 0;
             phase <= 0;
+            thaw <= 0;
             tick <= 0;
             bx <= 1;
             by <= 1;
@@ -88,9 +98,8 @@ module physics_engine #(
                 sweep <= 0;
             end
         end else begin
-            if (!frozen && valid && ((tick < 4 && read_data[7:4] == 2) ||
-                          (tick >= 5 && (drop_here || (hit && material[7:4] == 2)))))
-                has_water <= 1;
+            if (wet) has_water <= 1;
+            if (last_block && !frozen) thaw <= thaw + 1'b1;
             if (tick < 4)
                 cells <= {cells[23:0], valid ? read_data : 8'h30};
             else if (tick == 4) begin
@@ -104,7 +113,7 @@ module physics_engine #(
                 tick <= 0;
                 bx <= last_x ? start_x : bx + 2;
                 if (last_x) by <= by + 2;
-                if (last_block && has_water) sweep <= 1;
+                if (last_block && wet) sweep <= 1;
                 if (done && !frozen) phase <= phase + 1'b1;
             end else tick <= tick + 1'b1;
         end

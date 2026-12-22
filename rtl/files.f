@@ -10,6 +10,7 @@ rtl/peripherals/panel.v
 rtl/gpu/vga_ctrl.v
 rtl/gpu/text_layer.v
 rtl/gpu/plant_sprites.v
+rtl/gpu/sky_layer.v
 rtl/gpu/gpu.v
 rtl/gpu/world_memory.v
 rtl/physics/material_rules.v

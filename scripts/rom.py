@@ -37,7 +37,7 @@ def build(work, prefix=None):
     source = ROOT / "software"
     subprocess.run([
         prefix + "gcc", "-march=rv32i", "-mabi=ilp32", "-mstrict-align", "-mno-relax",
-        "-msmall-data-limit=0", "-std=c11", "-Os", "-ffreestanding", "-fno-builtin",
+        "-msmall-data-limit=0", "-std=c11", "-Os", "-flto", "-ffreestanding", "-fno-builtin",
         "-fno-stack-protector", "-fno-pic", "-ffunction-sections", "-fdata-sections",
         "-Wall", "-Wextra", "-Werror", "-nostdlib", "-nostartfiles",
         "-I", source / "include", "-T", source / "boot/link.ld",

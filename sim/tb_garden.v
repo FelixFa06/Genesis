@@ -1,11 +1,11 @@
 `timescale 1ns/1ps
 module tb_garden;
     reg clk = 0, reset = 1, write = 0, born = 0;
-    reg [12:0] pins = 0;
-    wire [12:0] controls;
+    reg [16:0] pins = 0;
+    wire [16:0] controls;
     wire [2:0] rgb;
     wire enable, high;
-    reg [8:0] cmd;
+    reg [9:0] cmd;
     always #5 clk = ~clk;
     panel #(.MS(8)) io(.clk(clk), .reset(reset), .pins(pins), .write(write),
         .command(cmd), .sprout(born), .controls(controls), .rgb(rgb),
@@ -15,9 +15,12 @@ module tb_garden;
     reg [9:0] x = 0, y = 0;
     reg [8:0] root_x;
     reg [7:0] kind;
-    wire [3:0] ink;
+    reg [1:0] season = 0, density = 0;
+    reg [5:0] motion = 0;
+    wire [4:0] ink;
     wire room;
     plant_sprites sprites(.clk(clk), .reset(reset), .front(front), .flip(flip),
+        .season(season), .density(density), .motion(motion),
         .capture(capture), .sprout(born), .wx(root_x), .wy(9'd100), .material(kind),
         .room(room), .screen_x(x), .screen_y(y), .ink(ink));
 
@@ -37,7 +40,7 @@ module tb_garden;
         end
     endtask
     integer i, ones;
-    task indicator(input [8:0] state, input [2:0] color);
+    task indicator(input [9:0] state, input [2:0] color);
         begin
             @(posedge clk); #1;
             cmd = state; write = 1;
@@ -48,12 +51,12 @@ module tb_garden;
         end
     endtask
     initial begin
-        #200000;
+        #500000;
         $fatal(1, "garden timeout");
     end
     initial begin
         repeat (4) @(posedge clk); #1; reset = 0;
-        pins = 13'h1040;
+        pins = 17'h1f040;
         repeat (10) @(posedge clk);
         if (controls !== 0) $fatal(1, "button bounce");
         repeat (32) @(posedge clk);
@@ -71,11 +74,16 @@ module tb_garden;
         indicator(9'h003,3'b010);
         indicator(9'h007,3'b011);
         indicator(9'h00b,3'b101);
+        indicator(10'h20b,3'b101);
+        if (!io.winter) $fatal(1, "winter sound mode");
+        indicator(10'h209,3'b110);
+        if (io.bed !== 0) $fatal(1, "paused wind");
         indicator(9'h000,3'b000);
 
         @(posedge clk); #1;
         add_root(40,8'h6f); add_root(110,8'h7f); add_root(150,8'h5f);
-        for (i = 3; i < 36; i = i + 1) add_root(319,8'h6f);
+        add_root(205,8'h7f);
+        for (i = 4; i < 36; i = i + 1) add_root(319,8'h6f);
         if (room || ink !== 0) $fatal(1, "capacity or early display");
         flip = 1;
         @(posedge clk); #1; flip = 0; front = 1;
@@ -93,6 +101,32 @@ module tb_garden;
         line(98);
         x = 220; #1; if (ink !== 5) $fatal(1, "trunk");
         x = 300; #1; if (ink == 0) $fatal(1, "grass");
+        season = 1;
+        line(37);
+        x = 220; #1; if (ink !== 0) $fatal(1, "early summer growth");
+        density = 3;
+        line(37);
+        x = 220; #1; if (ink !== 2) $fatal(1, "summer crown");
+        season = 2; motion = 14;
+        line(51);
+        x = 240; #1; if (ink !== 26) $fatal(1, "autumn red ramp");
+        line(72);
+        x = 240; #1; if (ink !== 26) $fatal(1, "drifting leaf");
+        line(96);
+        x = 66; #1; if (ink !== 12) $fatal(1, "drifting petal");
+        motion = 15;
+        line(96);
+        x = 66; #1; if (ink !== 0) $fatal(1, "stale petal");
+        season = 3;
+        line(51);
+        x = 240; #1; if (ink !== 0) $fatal(1, "deciduous crown");
+        x = 220; #1; if (ink !== 5) $fatal(1, "bare trunk");
+        x = 422; #1; if (ink !== 3) $fatal(1, "evergreen crown");
+        season = 0;
+        line(51);
+        x = 240; #1;
+        if (ink !== 3 || sprites.roots[65] !== {9'd110,8'd100,8'h7f})
+            $fatal(1, "spring restoration or age");
         flip = 1;
         @(negedge clk); #1;
         if (!room || ink !== 0) $fatal(1, "stale sprites");

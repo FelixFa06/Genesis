@@ -18,6 +18,8 @@ void gpu_text(unsigned x, unsigned y, const char *s, uint8_t color, unsigned zoo
 void gpu_present(unsigned layers);
 void gpu_step(enum gravity direction, unsigned effects);
 void gpu_pointer(unsigned x, unsigned y);
+void gpu_environment(unsigned x, unsigned y, unsigned season, unsigned density,
+                     unsigned motion, unsigned stars, unsigned moon, unsigned weather);
 
 static inline void gpu_clear(uint8_t color) {
     gpu_fill_rect(0, 0, WIDTH, HEIGHT, color);

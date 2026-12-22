@@ -9,7 +9,7 @@ module tb_top;
     wire cs_n, sclk, mosi, miso;
     reg good_id = 1, ready = 1, config_error = 0;
     reg [23:0] xyz = 24'h00003e;
-    reg [7:0] switches = 0;
+    reg [11:0] switches = 0;
     reg center = 0;
     wire aud_pwm, aud_sd;
     top dut(.CLK100MHZ(clk), .CPU_RESETN(reset_n),
@@ -435,8 +435,8 @@ module tb_top;
         @(dut.soc.graphics.front);
         #1000;
         previewing = 1;
-        check_pixel(0, 40, 12'h58e);
-        check_pixel(308, 154, 12'hfd8); // 4x g
+        check_pixel(0, 40, 12'h535); // spring dawn
+        check_pixel(308, 154, 12'hca8); // dawn light on 4x g
         type_text("fg");
         wait (dut.soc.graphics.palette[58] == 12'h5cf &&
               dut.soc.graphics.palette[59] == 12'hcf6);
@@ -449,10 +449,27 @@ module tb_top;
         type_text("4");
         @(dut.soc.graphics.front); // finish the in-flight STEP
         @(dut.soc.graphics.front); // new Garden
+        #1;
         if (dut.soc.graphics.palette[58] !== 12'h9ed ||
             dut.soc.graphics.palette[60] !== 12'hfd8) $fatal(1, "garden reset");
+        previewing = 1;
+        if (dut.soc.graphics.body_x !== 180 || dut.soc.graphics.season !== 0 ||
+            dut.soc.graphics.palette[16] !== 12'hfd8) $fatal(1, "spring noon");
+        type_text("nnnn");
+        wait (dut.soc.graphics.stars == 3 && dut.soc.graphics.moon);
+        if (dut.soc.graphics.palette[16] === 12'hfd8 ||
+            dut.soc.graphics.palette[60] !== 12'hfd8) $fatal(1, "night lighting and HUD");
+        type_text("fccc");
+        wait (dut.soc.graphics.season == 3 && dut.soc.board.winter);
+        if (!dut.soc.graphics.moon || dut.soc.graphics.weather !== 1 ||
+            dut.soc.graphics.palette[61] !== 12'h5cf || dut.soc.graphics.motion !== 0)
+            $fatal(1, "paused winter preview");
+        type_text("n");
+        wait (!dut.soc.graphics.moon && dut.soc.graphics.body_x == 0);
+        previewing = 0;
         type_text("q"); await_cursor(12, 9);
-        if (dut.soc.world_on || dut.soc.graphics.sky) $fatal(1, "sky leaked");
+        if (dut.soc.world_on || dut.soc.graphics.sky || dut.soc.graphics.atmosphere ||
+            dut.soc.graphics.season != 0) $fatal(1, "sky leaked");
         $display("PASS prologue, Garden, paused rain, one-shot sowing and exit");
         switches = 8'h44; // audio on, tree tool, time stopped
         type_text("god"); send(8'h5a);
@@ -470,9 +487,18 @@ module tb_top;
         type_text("d");
         wait (dut.soc.graphics.cx == 164);
         check_pixel(320,340,12'hf96);
-        switches = 8'h6c;
+        previewing = 1;
+        switches = 12'hd44; // frozen demo speed, move season dial to winter
+        wait (dut.soc.graphics.season == 3 && dut.soc.board.winter);
+        if (dut.soc.graphics.cx !== 164 || dut.soc.graphics.motion !== 0 ||
+            dut.soc.controls[16:13] !== 4'hd) $fatal(1, "switch mapping");
+        type_text("c");
+        wait (dut.soc.graphics.season == 0 && !dut.soc.board.winter);
+        previewing = 0;
+        switches = 12'hd6c;
         next_step(0);
-        if (dut.soc.graphics.color !== 8'h44) $fatal(1, "storm switch");
+        if (dut.soc.graphics.color !== 8'h44 || dut.soc.graphics.season !== 0)
+            $fatal(1, "storm switch or held dial overrode keyboard");
         type_text("q"); await_cursor(13,9);
         if (aud_sd || aud_pwm !== 1'bz || dut.soc.graphics.pointer)
             $fatal(1, "creator exit");
@@ -482,7 +508,7 @@ module tb_top;
     end
 
     initial begin
-        #900000000;
+        #1100000000;
         $display("FAIL timeout pc=%h cursor=%d expected=%d", dut.soc.pc, dut.soc.cursor, target_cursor);
         $finish;
     end
