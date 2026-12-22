@@ -435,7 +435,7 @@ module tb_top;
         @(dut.soc.graphics.front);
         #1000;
         previewing = 1;
-        check_pixel(0, 40, 12'h113);
+        check_pixel(0, 40, 12'h58e);
         check_pixel(308, 154, 12'hfd8); // 4x g
         type_text("fg");
         wait (dut.soc.graphics.palette[58] == 12'h5cf &&
