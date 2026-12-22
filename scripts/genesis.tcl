@@ -29,7 +29,7 @@ if {$argv eq "prog"} {
     return
 }
 
-if {$argv ni {build xsim} || ![file isfile boot.hex]} { error "Missing action or firmware." }
+if {$argv ni {build xsim pins} || ![file isfile boot.hex]} { error "Missing action or firmware." }
 set fd [open [file join $root rtl files.f] r]
 set rtl {}
 foreach line [split [read $fd] "\n"] {
@@ -67,7 +67,9 @@ foreach delay {max min} {
     if {$slack < 0} { error "Failed $delay timing check" }
 }
 
-# Check the actual routed ROM and keyboard through the VGA pins before publishing.
-write_verilog -mode funcsim routed.v
-simulate tb_pins {routed.v} {-L unisims_ver glbl}
+if {$argv eq "pins"} {
+    write_verilog -mode funcsim routed.v
+    simulate tb_pins {routed.v} {-L unisims_ver glbl}
+    return
+}
 write_bitstream genesis.bit

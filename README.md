@@ -69,14 +69,15 @@ Run from the repository root with Python 3.8+, bare-metal RISC-V GCC and
 Vivado with Artix-7 support. On Windows, replace python3 with python.
 
 ```sh
-python3 scripts/build.py build    # compile and verify build/genesis.bit
+python3 scripts/build.py build    # check timing and generate build/genesis.bit
 python3 scripts/build.py prog     # load it into the FPGA over JTAG
 python3 scripts/build.py clean    # remove generated output, keep local tools
 ```
 
 The only published file is `build/genesis.bit`. A rebuild invalidates the previous
-image, checks setup and hold timing, and tests the routed design from PS/2
-input to VGA pixels before publishing. Programming requires one connected
+image and checks setup and hold timing. To test PS/2 input through VGA pixels,
+run `python3 scripts/sim.py --pins` separately. This runs implementation again
+and simulates the routed netlist without changing the bitstream. Programming requires one connected
 JTAG target with one xc7a100t. It does not write flash.
 
 Connect VGA and a USB keyboard. CPU RESET restores the Phase 4 banner and

@@ -10,7 +10,7 @@ python scripts/build.py prog
 python scripts/build.py clean
 ```
 
-- `build` 先撤下旧的 `build/genesis.bit`，重编 RV32I 固件，再运行综合、布局布线和建立、保持时序检查。布线后网表通过 PS/2 到 VGA 引脚仿真，才发布唯一的 `build/genesis.bit`。如果失败，先修复错误，再重新构建。
+- `build` 先撤下旧的 `build/genesis.bit`，重编 RV32I 固件，再运行综合、布局布线和建立、保持时序检查。检查通过后直接生成 `build/genesis.bit`，不启动仿真。如果失败，先修复错误，再重新构建。
 - `prog` 用 Vivado 通过 JTAG 配置 FPGA，断电后失效。只连接一块 Nexys A7-100T。没有比特流、输入文件比它新、JTAG 目标或匹配的 xc7a100t 器件数量不为一时会停止。无需打开 GUI。源码变化后请重新 `build`。
 - `clean` 清除 `build/` 下的遗留构建目录和中断留下的 `.work-*` 目录，同时删除顶层的 `.bit`、`.log`、`.jou`、`.wdb`、`.vcd`、`.vvp` 文件和已知仿真截图（`demo.png`、`words.png`、`mix.png`、`sand.png`、`water.png`）。保留 `build/linux-tools/`、本地脚本和其他未识别文件。需要留存的日志和截图请先移出 `build/`。
 
@@ -22,14 +22,21 @@ python scripts/build.py clean
 
 本机 Windows 已安装 Vivado 2020.2 和 WSL Ubuntu，`build/linux-tools/usr` 内有解压的交叉编译器和 Icarus。通常可直接使用上面的命令。
 
-- 安装 Python 3.8+。Vivado 需要 Artix-7 和 XSim 支持。优先使用 `GENESIS_VIVADO` 指定的可执行文件，其次查找 PATH。Windows 还会尝试检测已注册的 Vivado 安装。Linux 可先加载 Vivado 的 `settings64.sh`。
+- 安装 Python 3.8+ 和支持 Artix-7 的 Vivado。只有 `--xsim` 和 `--pins` 需要 XSim。优先使用 `GENESIS_VIVADO` 指定的可执行文件，其次查找 PATH。Windows 还会尝试检测已注册的 Vivado 安装。Linux 可先加载 Vivado 的 `settings64.sh`。
 - 交叉工具链需支持 RV32I/ILP32。自动识别 `riscv64-unknown-elf-`、`riscv32-unknown-elf-` 和 `riscv-none-elf-`，也可用 `CROSS_COMPILE` 指定含末尾连字符的前缀。
 - Windows 可直接使用原生工具链。设置 `$env:GENESIS_WSL = 'Ubuntu'` 可将固件编译和 Icarus 交给 WSL，Vivado 留在 Windows。若检测到仓库本地 Linux GCC 且未指定前缀，会自动选择 Ubuntu。
 - Ubuntu 下可运行 `sudo apt-get install gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf iverilog`。Icarus 仅用于开发回归。烧录只需要 Vivado 和驱动。
 
 ## 开发测试
 
-开发和 CI 使用独立的 `scripts/sim.py`。默认运行 Icarus 单元测试和整机仿真，`--unit` 只跑单元测试，无需 GCC，`--xsim` 使用 Vivado XSim 做 RTL 整机仿真。这些测试不会改写上板文件。
+开发和 CI 使用独立的 `scripts/sim.py`。以下命令均不会改写上板文件。
+
+```powershell
+python scripts/sim.py          # Icarus 单元测试和整机仿真
+python scripts/sim.py --unit   # 仅 Icarus 单元测试，无需 GCC
+python scripts/sim.py --xsim   # XSim RTL 整机仿真
+python scripts/sim.py --pins   # 重新综合、布局布线、检查时序，再用 XSim 做引脚功能仿真
+```
 
 ## 固件与外设
 
@@ -122,7 +129,7 @@ Windows Vivado 2020.2 XSim 与 WSL Ubuntu Icarus Verilog 12 共用
 倾斜回归缩短外设等待时间，保留 SPI 位时钟、CPU 和 VGA 时序。模型注入三轴读数，
 检查 `tilt` 输出、方向阈值、重复样本、暂停预览、四向 STEP、手动接管、故障恢复和切景。
 
-`build` 自动运行 `sim/tb_pins.v`。测试台从 PS/2 引脚发送带松键码的编辑序列，根据行场同步从 VGA 引脚核对前六行的文字像素。通过标志为 `GENESIS PINS PASS`。这是布线后网表功能仿真，不包含板外信号延迟。
+`--pins` 从当前源码独立生成布线后网表，无需先执行 `build`，也不读取已有的比特流。建议在阶段验收时运行。`sim/tb_pins.v` 从 PS/2 引脚发送带松键码的编辑序列，根据行场同步从 VGA 引脚核对前六行的文字像素。通过标志为 `GENESIS PINS PASS`。这是布线后网表功能仿真，不包含板外信号延迟。
 
 Phase 4 首版固件在本机 WSL 工具链下使用 8,672 / 16,384 字节 ROM。
 WSL Icarus 单元与整机测试、Windows Vivado 2020.2 XSim 整机测试均通过。

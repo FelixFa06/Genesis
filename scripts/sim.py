@@ -41,12 +41,15 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--unit", action="store_true", help="only Icarus unit tests (no GCC)")
-    group.add_argument("--xsim", action="store_true", help="run the RTL system test in Vivado")
+    group.add_argument("--xsim", dest="vivado", action="store_const", const="xsim",
+                       help="run the RTL system test in Vivado")
+    group.add_argument("--pins", dest="vivado", action="store_const", const="pins",
+                       help="implement the design and simulate the routed pins in Vivado")
     args = parser.parse_args()
-    if not args.xsim and rom.wsl():
+    if not args.vivado and rom.wsl():
         sys.exit(subprocess.call([*rom.wsl(), "scripts/sim.py", *sys.argv[1:]], cwd=rom.ROOT))
     with build.workspace() as tmp:
-        if args.xsim:
-            build.vivado("xsim", Path(tmp))
+        if args.vivado:
+            build.vivado(args.vivado, Path(tmp))
         else:
             icarus(Path(tmp), args.unit)
