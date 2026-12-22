@@ -1,26 +1,52 @@
 # Genesis · 创世纪
 
 **A living world on silicon.** Genesis is a five-stage RV32I computer for the
-Digilent Nexys A7-100T. Our goal is to turn the pixels of `Hello World!`
-into a landscape where sand falls, rain collects and seeds grow as you tilt
-the board.
+Digilent Nexys A7-100T. Type `genesis` at its terminal. The letters of
+`Hello World!` fall into dunes, rain collects in the valleys and seeds
+take root. Tilt the board to redirect the sand and water.
 
 [中文开发与验收指南](docs/development.md) · [Architecture and MMIO](docs/architecture.md) · [Source notes](docs/origins.md)
 
-## Phase 4 — tilt the board to steer gravity
+## Phase 6 — from Hello World! to a living garden
+
+Start with the board flat and the switches facing you. Run `genesis` or
+`genesis Let there be light`. Allow about 20 seconds for the opening,
+the collapse of the letters, two bursts of seeds and the first flowers.
+The garden stays interactive. **Q** returns to your prompt at any time.
+
+| Key | In the world |
+| --- | --- |
+| **1 / 2 / 3 / 4** | Sand letters, waterfall, mixed basin or Garden (Grow) |
+| **Space** | Skip the title, release the letters, then pause or resume |
+| **F** | Toggle rain. Cyan means on |
+| **G** | Sow once. While paused, green means one burst is queued |
+| **W / A / S / D** | Lock gravity up, left, down or right |
+| **T** | Resume tilt control |
+| **R / Q** | Reset the scene or quit to the terminal |
+
+To shape your own garden, run `world Your words`, press **4** and release
+the letters with **Space**. Tilt to carve a basin, then press **S** to
+settle it. Press **G** to scatter seeds and **F** to water them. Stop the
+rain with **F** after a few seconds. Seeds need sand underneath and water
+beside them. Once rooted, shoots grow toward the top of the screen.
+
+**F** or **G** takes over from the scripted weather and sowing. Resetting
+or switching scenes also ends the script. Re-enter `genesis` to replay it.
+
+## The computer
 
 A freestanding C program running on the FPGA handles line editing, wrapping,
 scrolling and commands. The 25 MHz processor drives a 70 × 30 text plane
 over 640 × 480 VGA. A 32-byte ASCII queue holds incoming keys while the CPU
 is busy. The GPU draws into a pair of 320 × 240 indexed framebuffers. Each
 world pixel covers 2 × 2 VGA pixels. The native text layer can overlay the
-scene. A hardware cellular automaton updates sand and water in those same
+scene. A hardware cellular automaton updates sand, water and plants in those same
 banks. A hardware SPI controller samples the onboard ADXL362 accelerometer.
 The RV32I firmware selects gravity from the tilt or the keyboard.
 
 ```text
-GENESIS   /   RV32I   /   25 MHz   /   Phase 4
-Type help for commands. Try world or world Hello World!
+GENESIS   /   RV32I   /   25 MHz   /   Phase 6
+Type genesis to grow a world. Try world [text] or help.
 
 genesis> hello
 Hello World!
@@ -44,6 +70,7 @@ plot>
 | `demo` | Animated sunset lake. Space toggles the terminal overlay. Press Q to return |
 | `create [text]` | Draw gold letters on a star field. Defaults to `Hello World!`. Press any printable key to return |
 | `world [text]` | Run the mixed sand and water scene, or start paused with the supplied text made of sand |
+| `genesis [text]` | Play the title and grow a garden from the given text or `Hello World!` |
 | `tilt` | Print one signed X/Y/Z sample and sequence number, or `waiting` / `fault` |
 | `help` | List commands |
 
@@ -58,10 +85,9 @@ diagonal keeps the last direction. The axis mapping still needs a board check.
 Press **W/A/S/D** to take manual control and **T** to follow tilt again.
 The **T:Tilt** label turns cyan when tracking, gray under manual control,
 light gray while starting and orange on a sensor fault. The keyboard works
-throughout. **Space** pauses or resumes, **R** resets the scene and **Q**
-returns to the terminal. **1** selects paused sand letters, **2** the
-waterfall and **3** the mixed basin. Resetting or switching scenes starts
-gravity downward and keeps the control mode.
+throughout. Resetting or switching scenes starts gravity downward and
+keeps the control mode. Scenes 1 and 4 start paused, indicated by a gold
+**Space** label.
 
 ## Build and program
 
@@ -80,7 +106,7 @@ run `python3 scripts/sim.py --pins` separately. This runs implementation again
 and simulates the routed netlist without changing the bitstream. Programming requires one connected
 JTAG target with one xc7a100t. It does not write flash.
 
-Connect VGA and a USB keyboard. CPU RESET restores the Phase 4 banner and
+Connect VGA and a USB keyboard. CPU RESET restores the Phase 6 banner and
 prompt. See the [development guide](docs/development.md) for tool selection,
 simulation and board checks.
 
@@ -91,7 +117,7 @@ simulation and board checks.
 | `rtl/core`, `rtl/memory` | Pipeline, dual-port ROM, RAM and load extension |
 | `rtl/soc`, `rtl/top.v` | MMIO, clock, reset and board connections |
 | `rtl/peripherals`, `rtl/gpu` | PS/2, key queue, ADXL362, GPU, framebuffers, text and VGA |
-| `rtl/physics` | Block traversal, gravity and material exchanges |
+| `rtl/physics` | Block traversal, gravity, particle sources, water and plant growth |
 | `software/boot`, `software/include` | Startup code, linker script and MMIO definitions |
 | `software/terminal` | Console and command interpreter |
 | `software/graphics` | Drawing API and demo scenes |
@@ -100,3 +126,9 @@ simulation and board checks.
 
 Add synthesizable files to `rtl/files.f`. Use root-relative paths with forward
 slashes and matching case. Build intermediates are temporary.
+
+## Release status
+
+The [source notes](docs/origins.md) identify inherited course material,
+font and board constraints. Redistribution permissions still need review
+before public release. No project-wide license has been chosen.

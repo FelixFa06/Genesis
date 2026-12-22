@@ -181,8 +181,54 @@ void show_words(const char *s) {
 }
 
 // In world mode the high nibble is the material, the low nibble is its shade.
-enum { AIR = 0, SAND = 0x10, WATER = 0x20, ROCK = 0x30 };
-enum { ARROW = ROCK + 5, TILT = ROCK + 9 };
+enum { AIR = 0, SAND = 0x10, WATER = 0x20, ROCK = 0x30, SEED = 0x40,
+       STEM = 0x50, LEAF = 0x60, FLOWER = 0x70, HORIZON = 0x80 };
+enum { ARROW = ROCK + 5, TILT = ROCK + 9, CLOUD, SEED_KEY, PLAY };
+
+// A single page flip, then animate the stars and lettering through the palette.
+static int prologue(void) {
+    enum { STAR = 0x90, TITLE = 0x94, IVORY, JADE, SHADE };
+    static const uint16_t glow[] = {0x457,0x679,0x9ac,0xfed,0x9ac,0x679};
+    gpu_palette(TITLE, 0xfd8);
+    gpu_palette(IVORY, 0xfed);
+    gpu_palette(JADE, 0x8e9);
+    gpu_palette(SHADE, 0x246);
+    for (unsigned i = 0; i < 4; ++i) gpu_palette(STAR + i, glow[i]);
+    gpu_clear(AIR);
+    for (unsigned i = 0; i < 86; ++i) {
+        unsigned x = (i * 127 + 9) % WIDTH, y = (i * i * 13 + i * 7) % 180;
+        if (x > 26 && x < 294 && y > 44) continue;
+        gpu_pixel(x, y, STAR + i % 4);
+    }
+    // Two stepped leaves above a gold seed.
+    for (unsigned i = 0; i < 5; ++i) {
+        gpu_fill_rect(160 + i * 3, 72 - i * 3, 7, 6, JADE);
+        gpu_fill_rect(154 - i * 3, 72 - i * 2, 6, 5, JADE);
+    }
+    gpu_fill_rect(158, 76, 4, 8, JADE);
+    gpu_fill_rect(157, 84, 6, 4, TITLE);
+    gpu_text(35, 100, "GENESIS", SHADE, 2);
+    gpu_text(35, 96, "GENESIS", TITLE, 2);
+    gpu_text(52, 161, "A living world on silicon", IVORY, 0);
+    gpu_text(70, 211, "Space: Skip  Q: Quit", IVORY, 0);
+    gpu_present(WORLD | SKY);
+    uint32_t start = UPTIME_MS;
+    unsigned previous = 0;
+    for (;;) {
+        unsigned tick = (UPTIME_MS - start) >> 7;
+        if (tick >= 18) return 1;
+        if (KEY_DATA & 0x100) {
+            char key = key_read();
+            if (key == 'q' || key == 'Q') return 0;
+            if (key == ' ') return 1;
+        }
+        if (tick == previous) continue;
+        previous = tick;
+        for (unsigned i = 0; i < 4; ++i)
+            gpu_palette(STAR + i, glow[(tick + i) % 6]);
+        gpu_palette(TITLE, tick == 8 || tick == 9 ? 0xffd : 0xfd8);
+    }
+}
 
 // The four direction letters use separate rock shades in STEP encoding order.
 static void highlight(enum gravity direction) {
@@ -211,20 +257,38 @@ static void ledge(unsigned x, unsigned y, unsigned w, unsigned h) {
     gpu_fill_rect(x, y, w, 2, ROCK + 2);
 }
 
-static void basin(unsigned scene, const char *words) {
+static void garden(const char *words) {
+    sand_words(words, SAND);
+    // A continuous sandy bed lets even a one-letter world support life.
+    for (unsigned i = 0; i < 20; ++i) {
+        unsigned edge = i < 10 ? 9 - i : i - 10;
+        unsigned h = (edge * edge >> 2) + (i * 7 % 4);
+        unsigned y = 212 - h;
+        ledge(i * 16, y, 16, 222 - y);
+        gpu_fill_rect(i * 16, y - 7, 16, 7, SAND + 2);
+        gpu_fill_rect(i * 16, y - 7, 16, 3, SAND + 1);
+        gpu_fill_rect(i * 16 + 3, y + 5, 7, 1, ROCK + 2);
+    }
+}
+
+static void basin(unsigned scene, const char *words, unsigned layers) {
     gpu_clear(AIR);
     // Solid header/footer keep labels stationary even when gravity reverses.
     gpu_fill_rect(0, 0, WIDTH, 18, ROCK);
     gpu_fill_rect(0, 222, WIDTH, 18, ROCK);
-    gpu_text(11, 1, "1 Sand", scene == 1 ? ROCK + 4 : ROCK + 3, 0);
-    gpu_text(74, 1, "2 Water", scene == 2 ? ROCK + 4 : ROCK + 3, 0);
-    gpu_text(146, 1, "3 Mix", scene == 3 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(3, 1, "1Sand", scene == 1 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(53, 1, "2Water", scene == 2 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(112, 1, "3Mix", scene == 3 ? ROCK + 4 : ROCK + 3, 0);
+    gpu_text(153, 1, "4Grow", scene == 4 ? ROCK + 4 : ROCK + 3, 0);
     gpu_glyph(209, 1, 'W', ARROW + UP, 0);
     gpu_glyph(218, 1, 'A', ARROW + LEFT, 0);
     gpu_glyph(227, 1, 'S', ARROW + DOWN, 0);
     gpu_glyph(236, 1, 'D', ARROW + RIGHT, 0);
     gpu_text(254, 1, "T:Tilt", TILT, 0);
-    gpu_text(11, 223, "Space: Run/Pause R: Reset Q: Quit", ROCK + 3, 0);
+    gpu_text(7, 223, "F:Rain", CLOUD, 0);
+    gpu_text(70, 223, "G:Seed", SEED_KEY, 0);
+    gpu_text(133, 223, "Space", PLAY, 0);
+    gpu_text(187, 223, "R:Reset Q:Quit", ROCK + 3, 0);
 
     if (scene == 1) {
         sand_words(words, SAND);
@@ -238,7 +302,7 @@ static void basin(unsigned scene, const char *words) {
         ledge(0, 78, 85, 144);
         ledge(85, 124, 85, 98);
         ledge(170, 169, 56, 53);
-    } else {
+    } else if (scene == 3) {
         gpu_fill_rect(0, 151, WIDTH, 71, WATER);
         gpu_fill_rect(0, 151, WIDTH, 3, WATER + 1);
         for (unsigned i = 0; i < 64; ++i)
@@ -249,14 +313,24 @@ static void basin(unsigned scene, const char *words) {
         ledge(177, 106, 83, 7);
         ledge(0, 191, 52, 31);
         ledge(268, 191, 52, 31);
-    }
-    gpu_present(WORLD);
+    } else garden(words);
+    gpu_present(layers);
 }
 
-void show_world(const char *s) {
-    unsigned scene = *s ? 1 : 3;
-    int automatic = 1;
-    const char *words = *s ? s : "Hello World!";
+static void world_colors(void) {
+    static const uint16_t sky[] = {
+        0x112,0x113,0x123,0x124,0x124,0x134,0x135,0x235,
+        0x245,0x246,0x346,0x356,0x456,0x567,0x667
+    };
+    for (unsigned i = 0; i < sizeof sky / sizeof sky[0]; ++i)
+        gpu_palette(HORIZON + i, sky[i]);
+    gpu_palette(SEED, 0xf96);
+    gpu_palette(STEM, 0x4b7);
+    for (unsigned i = 1; i <= 15; ++i) gpu_palette(STEM + i, 0xcf6);
+    gpu_palette(LEAF, 0x6e7);
+    gpu_palette(LEAF + 1, 0xae5);
+    gpu_palette(FLOWER, 0xffc);
+    gpu_palette(FLOWER + 1, 0xf8a);
     gpu_palette(AIR, 0x123);
     gpu_palette(SAND, 0xfd8);
     gpu_palette(SAND + 1, 0xfb4);
@@ -268,16 +342,35 @@ void show_world(const char *s) {
     gpu_palette(ROCK + 2, 0x899);
     gpu_palette(ROCK + 3, 0x9ed);
     gpu_palette(ROCK + 4, 0xfd8);
+}
+
+void show_world(const char *s, int story) {
+    unsigned scene = story ? 4 : *s ? 1 : 3;
+    int automatic = 1;
+    const char *words = *s ? s : "Hello World!";
+    world_colors();
+    if (story && !prologue()) {
+        gpu_present(TERMINAL);
+        return;
+    }
 
     for (;;) {
+        unsigned layers = scene == 4 ? WORLD | SKY : WORLD;
+        unsigned frame = 0;
+        int rain = 0, sow = 0;
+        int paused = scene == 1 || scene == 4;
+        int release = story;
+        gpu_palette(CLOUD, 0x9ed);
+        gpu_palette(SEED_KEY, 0x9ed);
+        gpu_palette(PLAY, paused ? 0xfd8 : 0x9ed);
         unsigned color = tilt_color(automatic, ACCEL_SAMPLE);
         gpu_palette(TILT, color);
         highlight(DOWN);
-        basin(scene, words);
+        basin(scene, words, layers);
         enum gravity direction = DOWN, candidate = DOWN;
         unsigned last_seq = 64; // Outside the six-bit sequence range.
         uint32_t last_preview = UPTIME_MS;
-        int paused = scene == 1;
+        uint32_t start = last_preview;
         for (;;) {
             enum gravity previous = direction;
             int resumed = 0;
@@ -288,12 +381,20 @@ void show_world(const char *s) {
                     gpu_present(TERMINAL);
                     return;
                 }
-                if (key >= '1' && key <= '3') {
+                if (key >= '1' && key <= '4') {
                     scene = key - '0';
+                    story = 0;
                     break;
                 }
-                if (key == 'r') break;
+                if (key == 'r') { story = 0; break; }
+                if (key == 'f' || key == 'g') {
+                    story = 0;
+                    release = 0;
+                    if (key == 'f') rain = !rain;
+                    else sow = 1;
+                }
                 if (key == ' ') {
+                    release = 0;
                     paused = !paused;
                     resumed = !paused;
                 }
@@ -307,6 +408,9 @@ void show_world(const char *s) {
                     candidate = direction;
                     last_seq = 64;
                 }
+            } else if (release && UPTIME_MS - start >= 1500) {
+                release = paused = 0;
+                resumed = 1;
             } else if (paused && UPTIME_MS - last_preview < 16) {
                 continue;
             }
@@ -330,9 +434,23 @@ void show_world(const char *s) {
                 candidate = next;
             }
             if (previous != direction) highlight(direction);
+            // Count simulated frames, so Space freezes the whole sequence.
+            if (story && !paused) {
+                if (frame == 260) rain = 1;
+                if (frame == 335 || frame == 375) sow = 1;
+                if (frame == 542) { rain = 0; story = 0; }
+            }
+            gpu_palette(PLAY, paused ? 0xfd8 : 0x9ed);
+            gpu_palette(CLOUD, rain ? 0x5cf : 0x9ed);
+            gpu_palette(SEED_KEY, sow ? 0xcf6 : 0x9ed);
             if (!paused) {
-                gpu_step(direction);
-                gpu_present(WORLD);
+                // Odd interval alternates the vertical block alignment.
+                unsigned effects = (rain ? RAIN : 0) | (sow ? SOW : 0) |
+                                   (frame % 9 == 8 ? GROW : 0);
+                gpu_step(direction, effects);
+                gpu_present(layers);
+                sow = 0;
+                ++frame;
             }
         }
     }

@@ -158,7 +158,7 @@ module tb_top;
         begin
             @(posedge dut.soc.graphics.physics);
             #1;
-            if (dut.soc.graphics.color !== direction)
+            if (dut.soc.graphics.color[1:0] !== direction)
                 $fatal(1, "expected gravity %d, got %d", direction, dut.soc.graphics.color);
         end
     endtask
@@ -224,8 +224,8 @@ module tb_top;
     initial begin
         $readmemh("scancode.txt", codes);
         await_cursor(3, 9);
-        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 4");
-        check_text(1, 0, "Type help for commands. Try world or world Hello World!");
+        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   Phase 6");
+        check_text(1, 0, "Type genesis to grow a world. Try world [text] or help.");
         check_text(3, 0, "genesis> ");
         check_cell(2239, " ");
         wait (dut.video.valid && dut.x == 3 && dut.y == 2);
@@ -333,7 +333,7 @@ module tb_top;
         check_text(9, 0, "game ");
         check_text(10, 0, "demo ");
         check_text(11, 0, "create [text] ");
-        check_text(12, 0, "world [text] ");
+        check_text(12, 0, "world [text]   genesis [text] ");
         check_text(13, 0, "tilt ");
         check_text(14, 0, "help ");
         check_text(15, 0, "genesis> ");
@@ -418,12 +418,39 @@ module tb_top;
         wait (dut.soc.world_on);
         test_tilt();
         type_text("q"); await_cursor(11, 9);
+        xyz = 24'h00003e;
+        type_text("genesis g"); send(8'h5a);
+        wait (dut.soc.world_on && dut.soc.graphics.sky);
+        check_pixel(320, 170, 12'hfd8); // seed in title emblem
+        type_text(" ");
+        @(dut.soc.graphics.front);
+        #1000;
+        previewing = 1;
+        check_pixel(0, 40, 12'h113);
+        check_pixel(308, 154, 12'hfd8); // 4x g
+        type_text("fg");
+        wait (dut.soc.graphics.palette[58] == 12'h5cf &&
+              dut.soc.graphics.palette[59] == 12'hcf6);
+        previewing = 0;
+        type_text(" ");
+        next_step(0);
+        if (dut.soc.graphics.color[4:2] !== 3) $fatal(1, "missing sow or rain");
+        next_step(0);
+        if (dut.soc.graphics.color[4:2] !== 1) $fatal(1, "sow not one-shot");
+        type_text("4");
+        @(dut.soc.graphics.front); // finish the in-flight STEP
+        @(dut.soc.graphics.front); // new Garden
+        if (dut.soc.graphics.palette[58] !== 12'h9ed ||
+            dut.soc.graphics.palette[60] !== 12'hfd8) $fatal(1, "garden reset");
+        type_text("q"); await_cursor(12, 9);
+        if (dut.soc.world_on || dut.soc.graphics.sky) $fatal(1, "sky leaked");
+        $display("PASS prologue, Garden, paused rain, one-shot sowing and exit");
         $display("GENESIS PASS");
         $finish;
     end
 
     initial begin
-        #550000000;
+        #750000000;
         $display("FAIL timeout pc=%h cursor=%d expected=%d", dut.soc.pc, dut.soc.cursor, target_cursor);
         $finish;
     end

@@ -60,7 +60,7 @@ void gpu_present(unsigned layers) {
     gpu_wait(); // The old front bank is writable only after the flip.
 }
 
-void gpu_step(enum gravity direction) {
+void gpu_step(enum gravity direction, unsigned effects) {
     gpu_wait();
-    GPU_COMMAND = STEP | direction << 8;
+    GPU_COMMAND = STEP | (direction | effects) << 8;
 }
