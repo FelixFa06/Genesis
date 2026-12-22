@@ -229,7 +229,7 @@ module tb_top;
     initial begin
         $readmemh("scancode.txt", codes);
         await_cursor(3, 9);
-        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz              ");
+        check_text(0, 0, "GENESIS   /   RV32I   /   25 MHz   /   v1.1.0 ");
         check_text(1, 0, "Try genesis for the show, god to create, or help.");
         check_text(3, 0, "genesis> ");
         check_cell(2239, " ");

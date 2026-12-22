@@ -58,7 +58,7 @@ module tb_pins;
         #500;
         @(posedge vs);
         repeat (33) @(posedge hs);
-        check_row(0, "GENESIS   /   RV32I   /   25 MHz              ");
+        check_row(0, "GENESIS   /   RV32I   /   25 MHz   /   v1.1.0 ");
         check_row(1, "Try genesis for the show, god to create, or help.");
         check_row(2, "         ");
         check_row(3, "genesis> hello ");
