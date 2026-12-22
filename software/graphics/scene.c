@@ -201,7 +201,7 @@ static enum gravity tilt_direction(uint32_t sample, enum gravity current) {
     // Board orientation with the slide switches nearest the player.
     int h = ACCEL_Y(sample), v = ACCEL_X(sample);
     int x = h < 0 ? -h : h, y = v < 0 ? -v : v;
-    if (x >= 16 && x >= y + 6) return h < 0 ? LEFT : RIGHT;
+    if (x >= 16 && x >= y + 6) return h < 0 ? RIGHT : LEFT;
     if (y >= 16 && y >= x + 6) return v < 0 ? UP : DOWN;
     return current;
 }

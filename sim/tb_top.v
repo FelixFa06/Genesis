@@ -179,10 +179,10 @@ module tb_top;
             type_text("t");          // Same sequence must not count twice.
             await_preview();
             if (dut.soc.graphics.palette[53] !== 12'hfd8) $fatal(1, "duplicate sample");
-            preview(24'h0a103e, 3);
+            preview(24'h0a103e, 1);
             type_text("a");
-            wait (dut.soc.graphics.palette[54] == 12'hfd8);
-            if (dut.soc.graphics.palette[57] !== 12'h567) $fatal(1, "manual mode");
+            wait (dut.soc.graphics.palette[57] == 12'h567);
+            if (dut.soc.graphics.palette[54] !== 12'hfd8) $fatal(1, "manual mode");
             ready = 1;
             xyz = 24'h80003e;
             // A whole preview period with new samples must leave WASD in charge.
@@ -204,13 +204,13 @@ module tb_top;
             previewing = 0;
             type_text(" ");
             next_step(2); // First step uses the paused preview.
-            next_step(1);
+            next_step(3);
             xyz = 24'h20003e;
-            next_step(1);
+            next_step(3);
             next_step(0);
             xyz = 24'h00203e;
             next_step(0);
-            next_step(3);
+            next_step(1);
             type_text("w1");
             next_step(2);
             wait (dut.soc.graphics.palette[53] == 12'hfd8);
