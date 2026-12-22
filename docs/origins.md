@@ -26,6 +26,6 @@ section 15 of the [Nexys A7 reference manual](https://digilent.com/reference/_me
 The sprite shapes and audio synthesis are procedural and need no external
 art or sound samples.
 
-Before public release, verify redistribution terms for course-provided
-code, tables, fonts and board constraints. No project-wide license has
-been selected yet.
+Original contributions to Genesis are available under the [MIT License](../LICENSE).
+Third-party materials retain their original terms. Redistribution permissions
+for course-provided code, tables, fonts and board constraints remain unverified.

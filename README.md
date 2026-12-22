@@ -99,4 +99,8 @@ python3 scripts/build.py prog    # 通过 JTAG 配置 FPGA，断电后失效
 
 无开发板时可用 Icarus Verilog 运行 `python3 scripts/sim.py --unit`。安装交叉编译器后，运行 `python3 scripts/sim.py` 可同时验证固件和整机。
 
-更多工具配置与测试方法见[开发指南](docs/development.md)。本项目源于南京大学数字逻辑与计算机组成实验 Lab12，可独立构建。课程代码、字模和约束的再分发许可仍待核实，详见[项目来源](docs/origins.md)。
+更多工具配置与测试方法见[开发指南](docs/development.md)。
+
+## 许可与来源
+
+Genesis 源于南京大学数字逻辑与计算机组成实验 Lab12，可独立构建。项目原创部分采用 [MIT 许可证](LICENSE)。课程代码、字模和约束等第三方材料保留原有权利，其再分发许可仍待核实，详见[项目来源](docs/origins.md)。
