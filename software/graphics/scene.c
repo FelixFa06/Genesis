@@ -338,7 +338,7 @@ enum { SNOW = 0xb0, AUTUMN = 0xd0, STAR_INK = 0xe0, WINTER = 3 };
 static struct world_time clock_state;
 static unsigned last_light;
 
-// Keep the control bar (30, 33..3f and c0..c1) out of the lighting pass.
+// Keep the control bar (30, 33..3f and c0..c2) out of the lighting pass.
 static void materials(unsigned season, unsigned tint, unsigned strength) {
     static const uint16_t greens[][4] = {
         {0x173,0x3a5,0x7d6,0xcf6}, {0x063,0x194,0x4b4,0x9e5},
@@ -585,10 +585,18 @@ static unsigned weather_switch(unsigned pins) {
     return pins & 32 ? 2 : (pins >> 4) & 1;
 }
 
+// The footer font has seven ink columns. Leave one blank between letters.
+static void creator_hint(unsigned x, const char *s, uint8_t color) {
+    while (*s) {
+        gpu_glyph(x, 223, *s++, color, 0);
+        x += 8;
+    }
+}
+
 void show_creator(void) {
     static const uint8_t tools[] = { SAND, ROCK + 1, WATER, SEED + 2,
-                                     SEED + 3, SEED + 1, AIR, SEED };
-    static const char labels[][5] = { "Sand","Rock","H2O","Bud","Tree","Lawn","Rub","Mix" };
+                                     SEED + 3, SEED + 1, AIR, SNOW };
+    static const char labels[][5] = { "Sand","Rock","H2O","Bud","Tree","Lawn","Rub","Snow" };
     unsigned last = PANEL, tool = last & 7, weather = weather_switch(last);
     unsigned run = (last & 8) != 0;
     world_colors();
@@ -602,18 +610,19 @@ void show_creator(void) {
         ledge(0, 210, WIDTH, 12);
         gpu_fill_rect(0, 199, WIDTH, 11, SAND + 2);
         gpu_fill_rect(0, 199, WIDTH, 3, SAND + 1);
-        unsigned col = 4;
+        unsigned col = 5;
         for (unsigned i = 0; i < 8; ++i) {
             gpu_text(col, 1, labels[i], ROCK + 3 + i, 0);
-            col += (i == 0 || i == 1 || i == 4 || i == 5) ? 43 : 34;
+            col += labels[i][3] ? 43 : 34;
         }
-        gpu_text(4, 223, "Sun", 0x3b, 0);
-        gpu_text(39, 223, "Rain", 0x3c, 0);
-        gpu_text(81, 223, "Snow", 0xc0, 0);
-        gpu_text(122, 223, "+", 0x3d, 0);
-        gpu_text(141, 223, "Run", 0x3e, 0);
-        gpu_text(179, 223, "Pause", 0x3f, 0);
-        gpu_text(238, 223, "E:Draw Q", 0xc1, 0);
+        creator_hint(5, "Sun", 0x3b);
+        creator_hint(34, "Rain", 0x3c);
+        creator_hint(66, "+", 0x3d);
+        creator_hint(79, "Snow", 0xc0);
+        creator_hint(111, "+", 0xc2);
+        creator_hint(130, "Run", 0x3e);
+        creator_hint(159, "Pause", 0x3f);
+        creator_hint(211, "E:Draw Q:Exit", 0xc1);
         gpu_palette(0xc1, 0x9ed);
         begin_garden();
         unsigned winter = 0;
@@ -650,7 +659,8 @@ void show_creator(void) {
             if ((move & 2) && y < 218) y += 4;
             if ((move & 4) && x >= 4) x -= 4;
             if ((move & 8) && x < 316) x += 4;
-            int paint = (move & 16) && (!held || tools[tool] < SEED);
+            int seed = (tools[tool] >> 4) == (SEED >> 4);
+            int paint = (move & 16) && (!held || !seed);
             if (init || old_tool != tool)
                 for (unsigned i = 0; i < 8; ++i)
                     gpu_palette(ROCK + 3 + i, i == tool ? 0xfd8 : 0x899);
@@ -659,9 +669,10 @@ void show_creator(void) {
             if (init || old_weather != weather || previous_winter != winter) {
                 unsigned wet = weather ? 0x5df : 0x899;
                 gpu_palette(0x3b, weather ? 0x899 : 0x5df);
-                gpu_palette(0x3c, winter ? 0x112 : wet);
-                gpu_palette(0xc0, winter ? wet : 0x112);
-                gpu_palette(0x3d, weather == 2 ? 0x5df : 0x567);
+                gpu_palette(0x3c, winter ? 0x456 : wet);
+                gpu_palette(0xc0, winter ? wet : 0x456);
+                gpu_palette(0x3d, !winter && weather == 2 ? 0x5df : 0x112);
+                gpu_palette(0xc2, winter && weather == 2 ? 0x5df : 0x112);
             }
             if (init || before != run) {
                 gpu_palette(0x3e, run ? 0xcf6 : 0x678);

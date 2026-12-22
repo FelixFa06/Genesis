@@ -497,7 +497,9 @@ module tb_top;
         switches = 8'h44; // audio on, tree tool, time stopped
         type_text("god"); send(8'h5a);
         wait (dut.soc.graphics.pointer);
+        check_pixel(562,6,12'h899); // S of Snow in the last tool slot
         check_pixel(320,340,12'hfff);
+        check_pixel(622,450,12'h9ed); // final t of Q:Exit
         if (!aud_sd) $fatal(1, "audio disabled");
         wait (aud_pwm === 1'b0);
         wait (aud_pwm === 1'bz);
@@ -515,8 +517,28 @@ module tb_top;
         wait (dut.soc.graphics.season == 3 && dut.soc.board.winter);
         if (dut.soc.graphics.cx !== 164 || dut.soc.graphics.motion !== 0 ||
             dut.soc.controls[16:13] !== 4'hd) $fatal(1, "switch mapping");
+        switches = 12'hd67; // snow tool and heavy snowfall
+        wait (dut.soc.graphics.palette[58] == 12'hfd8 &&
+              dut.soc.graphics.palette[194] == 12'h5df);
+        previewing = 0;
+        center = 1;
+        repeat (2) begin
+            next_step(0);
+            if (dut.soc.graphics.color !== 8'ha0 || dut.soc.graphics.ch !== 8'hb0)
+                $fatal(1, "held snow brush");
+        end
+        center = 0;
+        @(dut.soc.graphics.front);
+        type_text("7e");
+        next_step(0);
+        if (dut.soc.graphics.ch !== 0 || dut.soc.graphics.palette[57] !== 12'hfd8)
+            $fatal(1, "eraser selection");
+        @(dut.soc.graphics.front); #1; // Let the flip monitor sample the edit first.
+        previewing = 1;
         type_text("c");
         wait (dut.soc.graphics.season == 0 && !dut.soc.board.winter);
+        if (dut.soc.graphics.palette[61] !== 12'h5df ||
+            dut.soc.graphics.palette[194] !== 12'h112) $fatal(1, "storm indicator");
         previewing = 0;
         switches = 12'hd6c;
         next_step(0);
@@ -525,7 +547,7 @@ module tb_top;
         type_text("q"); await_cursor(13,9);
         if (aud_sd || aud_pwm !== 1'bz || dut.soc.graphics.pointer)
             $fatal(1, "creator exit");
-        $display("PASS god, PWM open drain, frozen tree, live pointer and storm");
+        $display("PASS god, PWM, tree, pointer, held snow brush, eraser and storm");
         $display("GENESIS PASS");
         $finish;
     end
