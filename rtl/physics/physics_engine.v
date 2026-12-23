@@ -21,7 +21,7 @@ module physics_engine #(
     reg [8:0] bx, by;
     reg [31:0] cells;
     reg [15:0] random_bits;
-    reg has_water;
+    reg has_water, previous_grow;
 
     // Padded coordinates 1..WIDTH, 1..HEIGHT. Stagger both axes, occasionally
     // changing their relative parity so particles can slide down either slope.
@@ -68,17 +68,20 @@ module physics_engine #(
     assign done = sweep ? flow_done : last_block && !wet;
 
     wire [31:0] moved, planted;
-    wire changed, born;
+    wire born;
     assign sprout = run && !sweep && !frozen && tick == 4 && born;
     material_rules rules(.block_in(cells), .gravity(gravity),
                          .spread(|random_bits[3:0]), .sink_seed(random_bits[6]), .block_out(moved));
-    plant_rules plants(.block_in(cells), .variation(random_bits[15:8]),
-                       .grow(grow), .room(room), .sprout(born),
-                       .changed(changed), .block_out(planted));
+    // Stretch each GROW pulse across both row alignments. Phase bit 1
+    // lets trees wilt on every other support check on either alignment.
+    plant_rules plants(.block_in(cells), .moved(moved), .variation(random_bits[15:8]),
+                       .grow(grow || previous_grow), .tree_tick(phase[1]),
+                       .room(room), .sprout(born), .block_out(planted));
 
     always @(negedge clk) begin
         if (reset) begin
             has_water <= 0;
+            previous_grow <= 0;
             sweep <= 0;
             phase <= 0;
             thaw <= 0;
@@ -99,11 +102,14 @@ module physics_engine #(
             end
         end else begin
             if (wet) has_water <= 1;
-            if (last_block && !frozen) thaw <= thaw + 1'b1;
+            if (last_block && !frozen) begin
+                thaw <= thaw + 1'b1;
+                previous_grow <= grow;
+            end
             if (tick < 4)
                 cells <= {cells[23:0], valid ? read_data : 8'h30};
             else if (tick == 4) begin
-                if (!frozen) cells <= changed ? planted : moved;
+                if (!frozen) cells <= planted;
                 if (!frozen) random_bits <= {random_bits[14:0], random_bits[15] ^ random_bits[13] ^
                                 random_bits[12] ^ random_bits[10]};
             end else

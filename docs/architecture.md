@@ -306,14 +306,22 @@ skips both sources and thaw. With sources, edits and germination excluded,
 the combined water and snow count is conserved.
 
 [Plant rules](../rtl/physics/plant_rules.v) examine the original block in
-screen coordinates in parallel with the gravity rules. A biological event
-takes precedence for that block, so a particle cannot move into a cell
-claimed by a plant in the same step.
+screen coordinates in parallel with the gravity rules. Germination takes
+precedence for the whole block. Existing roots stay fixed during motion,
+so updating their age in place still lets sand flow away or back under them.
 
 On a running step a seed above sand absorbs one adjacent drop in the
-same upper row and becomes a fixed root. Every ninth running frame GROW
-increments the root age up to 15. Germination takes priority over aging
-within the block. Growth consumes no additional water. Only roots take
+same upper row and becomes a fixed root. Only the upper row can check
+for sand directly below a root in screen coordinates. Staggering gives
+each root one check every two running steps. The engine holds each GROW
+pulse (every ninth running frame) through the next running step so both
+row alignments can age once, up to 15. Growth needs no further water.
+
+Without sand, grass loses two age levels per check, flowers lose one,
+and trees lose one every other check (phase bit 1). A decrement below
+zero returns the root to its species' loose seed (0x41, 0x42 or 0x43).
+Restoring sand before then stops wilting and allows growth to resume.
+Frozen edits advance neither aging nor wilting. Only roots take
 part in collisions. Leaves and flowers can overlap water, and rock hides
 the artwork. Removing a root removes its entire plant on the next flip.
 
@@ -322,8 +330,8 @@ the artwork. Removing a root removes its entire plant on the next flip.
 [plant_sprites.v](../rtl/gpu/plant_sprites.v) captures each root once
 during the first pass and swaps the list with the matching framebuffer.
 Each new root reserves a slot before the four writes. At 36 plants,
-remaining seeds stay loose and do not consume water. An erasure releases
-its slot on the next presentation.
+remaining seeds stay loose and do not consume water. Erasing a root or
+returning it to seed releases its slot on the next presentation.
 
 VGA repeats every world row twice. While scanning these two lines,
 the renderer prepares the next world row in alternating line buffers.

@@ -222,6 +222,9 @@ module tb_gpu;
         // Creator walkthrough: seed and water at the same paused pointer.
         draw(0, {16'd240,16'd320}, 'h01);
         draw({16'd199,16'd0}, {16'd41,16'd320}, 'h1001);
+        // A second, unsupported flower on the same alignment must survive the
+        // paused edits and release its slot when the new flower sprouts.
+        draw({16'd196,16'd80}, {16'd1,16'd1}, 'h6001);
         present();
         draw({16'd198,16'd160}, 0, 'h42a005);
         present();
@@ -231,10 +234,13 @@ module tb_gpu;
             $fatal(1, "watering displaced seed");
         store(0, 'h05);
         wait (!busy);
-        if (dut.mem.b[198*320+160] !== 8'h60 || dut.plants.shown !== 0)
+        if (dut.mem.b[198*320+160] !== 8'h60 || dut.mem.b[196*320+80] !== 8'h42 ||
+            dut.mem.a[196*320+80] !== 8'h60 || dut.plants.shown !== 1)
             $fatal(1, "germination or early sprite flip");
         present();
-        if (dut.plants.shown !== 1) $fatal(1, "missing flower sprite");
+        if (dut.plants.shown !== 1 || dut.plants.reserved !== 1 ||
+            dut.plants.roots[64] !== {9'd160,8'd198,8'h60})
+            $fatal(1, "missing flower or stale wilted sprite");
         draw({16'd198,16'd160}, 0, 'ha005);
         present();
         if (dut.plants.shown !== 0) $fatal(1, "erased flower still visible");

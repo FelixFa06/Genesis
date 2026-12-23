@@ -31,16 +31,17 @@ module tb_physics;
     reg rain = 0, sow = 0, grow = 0;
     reg winter = 0, frozen = 0;
     wire [31:0] planted;
-    wire changed;
+    wire sprout;
     reg [7:0] variation;
-    reg room = 1;
-    plant_rules plants(.block_in(block_in), .variation(variation), .grow(grow), .room(room),
-                       .changed(changed), .block_out(planted));
-    task life(input [31:0] start, expected, input active);
+    reg room = 1, tree_tick = 0;
+    plant_rules plants(.block_in(block_in), .moved(block_out), .variation(variation),
+                       .grow(grow), .room(room), .tree_tick(tree_tick),
+                       .sprout(sprout), .block_out(planted));
+    task life(input [31:0] start, expected, input born);
         begin
             block_in = start;
             #1;
-            if (changed !== active || planted !== expected)
+            if (sprout !== born || planted !== expected)
                 $fatal(1, "plant %h -> %h, expected %h", start, planted, expected);
         end
     endtask
@@ -79,6 +80,24 @@ module tb_physics;
             while (!done) @(posedge clk);
             @(negedge clk); #1; run = 0;
             if (!(&seen)) $fatal(1, "incomplete block pass");
+        end
+    endtask
+
+    task next_frame;
+        begin
+            advance();
+            for (i = 0; i < N; i = i + 1) src[i] = dst[i];
+        end
+    endtask
+
+    // Identical triplets on opposite row alignments.
+    localparam A = 4*W+2, B = 7*W+9;
+    task check_roots(input [23:0] expected);
+        begin
+            if ({src[A],src[A+1],src[A+2]} !== expected ||
+                {src[B],src[B+1],src[B+2]} !== expected)
+                $fatal(1, "roots %h %h expected %h", {src[A],src[A+1],src[A+2]},
+                       {src[B],src[B+1],src[B+2]}, expected);
         end
     endtask
 
@@ -124,7 +143,7 @@ module tb_physics;
         variation = 8'h05;
         life('h40b01010, 'h40b01010, 0);
         life('h40001010, 'h40001010, 0); // dry
-        life('h40200010, 'h40200010, 0); // unsupported
+        life('h40200010, 'h00204010, 0); // unsupported seed falls
         room = 0;
         life('h40201010, 'h40201010, 0);
         room = 1;
@@ -134,8 +153,18 @@ module tb_physics;
         life('h42201010, 'h60001010, 1);
         life('h00005d10, 'h00005d10, 0);
         grow = 1;
-        life('h5e607e10, 'h5f617f10, 1);
-        life('h5f6f7f10, 'h5f6f7f10, 0);
+        life('h5e601012, 'h5f611012, 0);
+        life('h5f6f1011, 'h5f6f1011, 0);
+        life('h00005e7e, 'h00005e7e, 0); // bottom row waits for support check
+        life('h5e602010, 'h5c612010, 0); // water cannot support grass
+        life('h507000b0, 'h417000b0, 0); // tree waits one more check
+        tree_tick = 1;
+        life('h517000b0, 'h414300b0, 0);
+        life('h607e3010, 'h427f3010, 0);
+        gravity = 1;
+        life('h6f000010, 'h6e001000, 0); // sand slides back during wilting
+        gravity = 3;
+        life('h6e001000, 'h6f000010, 0); // and slides away during growth
         grow = 0;
         $display("PASS 2048 local permutations, gravity, sinking and flow");
 
@@ -216,7 +245,58 @@ module tb_physics;
         if (copies == 0) $fatal(1, "no mature plants");
         $display("PASS dry seeds, rain, germination, growth and fixed vegetation");
 
-        rain = 0; sow = 0; grow = 0; winter = 1;
+        // Rock pens keep the returned seeds in place but cannot support roots.
+        rain = 0; sow = 0; grow = 0;
+        for (i = 0; i < N; i = i + 1) src[i] = 8'h30;
+        {src[A],src[A+1],src[A+2]} = 24'h5f6f7f;
+        {src[B],src[B+1],src[B+2]} = 24'h5f6f7f;
+        repeat (4) next_frame();
+        check_roots(24'h5b6d7e);
+        frozen = 1;
+        repeat (3) next_frame();
+        check_roots(24'h5b6d7e);
+        frozen = 0;
+        for (i = 0; i < 3; i = i + 1) begin
+            src[A+W+i] = 8'h11;
+            src[B+W+i] = 8'h12;
+        end
+        // Restore sand, then issue four GROW pulses nine steps apart.
+        for (step = 0; step < 36; step = step + 1) begin
+            grow = step % 9 == 0;
+            next_frame();
+            if (step == 1) check_roots(24'h5c6e7f);
+        end
+        check_roots(24'h5f6f7f);
+        for (i = 0; i < 3; i = i + 1) begin
+            src[A+W+i] = 8'h30;
+            src[B+W+i] = 8'h30;
+        end
+        for (step = 1; step <= 64; step = step + 1) begin
+            gravity = (step-1) / 16;
+            grow = step % 9 == 0;
+            next_frame();
+            case (step)
+                16: check_roots(24'h41677b);
+                32: check_roots(24'h414277);
+                64: check_roots(24'h414243);
+            endcase
+        end
+        // Sideways gravity pulls sand away, then carries the loose seed.
+        gravity = 1;
+        grow = 0;
+        for (i = 0; i < N; i = i + 1) src[i] = 0;
+        src[B] = 8'h60;
+        src[B+W] = 8'h10;
+        repeat (8) next_frame();
+        copies = 0;
+        for (i = 0; i < N; i = i + 1) begin
+            if (src[i] == 8'h42 && i%W < B%W) copies = copies + 1;
+            else if (src[i] !== 0 && src[i] !== 8'h10) $fatal(1, "unexpected wilt product");
+        end
+        if (copies != 1) $fatal(1, "seed did not follow gravity");
+        $display("PASS wilting, freeze, recovery and species-specific seeds on both alignments");
+
+        winter = 1;
         for (i = 0; i < N; i = i + 1)
             src[i] = i >= N-W ? 8'h30 : i < 4*W ? 8'hb0 : 0;
         for (step = 0; step < 160; step = step + 1) begin
