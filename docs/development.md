@@ -57,7 +57,7 @@ cc -std=c11 -Wall -Wextra -Werror -Isoftware/include sim/test_world_time.c -o /t
 将显示器接入 VGA，将键盘接入 USB Host，接好 JTAG 并上电。运行 `prog`。若使用 Hardware Manager 手动烧录，只选择 `build/genesis.bit`。配置完成后和按下再松开 CPU RESET 后都应看到以下画面。
 
 ```text
-GENESIS   /   RV32I   /   25 MHz   /   v1.1.0
+GENESIS   /   RV32I   /   25 MHz   /   v1.2.0
 Try genesis for the show, god to create, or help.
 
 genesis>
