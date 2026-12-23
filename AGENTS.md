@@ -8,7 +8,7 @@
 
 - **Phase 0–1** 已有五级流水线 RV32I、C 裸机终端、键盘、VGA、定时器和找种子小游戏。保留 `hello`、`time`、`fib n`、未知命令、回显、换行、退格、滚屏。实板验收状态以真实记录为准。
 - **Phase 1.5** 已整理键盘和测试，统一构建入口。
-- **Phase 2** 已实现 MMIO 二维 GPU，320×240 的 8 位索引双缓冲世界层放大两倍，叠加 640×480 原生文字。保留 `demo` 动态湖景与 `create [text]` 金色字形。实板验收见[开发指南](docs/development.md)。
+- **Phase 2** 已实现 MMIO 二维 GPU，320×240 的 8 位索引双缓冲世界层放大两倍，叠加 640×480 原生文字。保留 `demo` 动态湖景与 `create [text]` 金色字形。实板验收见[开发指南](docs/development.zh-CN.md)。
 - **Phase 3** `world [text]` 使用 GPU 的 STEP 命令和交错 2×2 分块更新沙水，WASD 控制重力。保持物质守恒、岩石固定和前后台显存隔离。
 - **Phase 4–5** 探索 ADXL362 倾斜控制和简单植物生态，最后打磨创世纪开场。DDR、复杂总线和完整操作系统尚未列入必需范围。
 
@@ -19,7 +19,8 @@
 - 25 MHz SoC，64 KiB 双端口 ROM，128 KiB RAM 起于 `0x80000000`。修改地址或协议时同步检查 `software/include/board.h`、链接脚本、RTL、测试及 [架构文档](docs/architecture.md)。
 - 固件目标 RV32I/ILP32。C 负责终端和应用策略，硬件负责实时 I/O 和批量运算。新增可综合文件加入 `rtl/files.f`，测试留在 `sim/`。
 - Windows 和 Linux 共用 Python 标准库与 Vivado Tcl。路径相对仓库根目录，注意大小写，避免将个人安装路径写入脚本。构建产物不提交。`build/linux-tools/` 可能含本地工具链，清理时保留它。
-- 项目尚未公开发布。发布前核实课程代码、字模和约束的许可，详见 [来源](docs/origins.md)。
+- 英文 [README](README.md) 与[中文版](README.zh-CN.md) 共用图片。变更功能、按键、构建或测试步骤时，在同一提交中同步两版 README 和相关的[英文](docs/development.md)、[中文](docs/development.zh-CN.md)开发指南，检查相对链接和锚点。
+- 第三方材料按[项目来源](docs/origins.md)记录许可。课程提供的代码、键盘表和字模的再分发许可仍待核实。
 
 ## Git 提交规范
 
@@ -29,7 +30,7 @@
 
 ## 开发和验证
 
-从仓库根目录运行 `python3 scripts/build.py build|prog|clean`。唯一上板文件为 `build/genesis.bit`。`prog` 会通过 JTAG 配置实板。开发测试独立使用 `python3 scripts/sim.py`，Windows 和 Linux 用法见 [中文指南](docs/development.md)。
+从仓库根目录运行 `python3 scripts/build.py build|prog|clean`。唯一上板文件为 `build/genesis.bit`。`prog` 会通过 JTAG 配置实板。开发测试独立使用 `python3 scripts/sim.py`，Windows 和 Linux 用法见 [中文指南](docs/development.zh-CN.md)。
 
 | 变化 | 默认验证 |
 | --- | --- |

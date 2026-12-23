@@ -1,136 +1,152 @@
 # Genesis · 创世纪
 
-**从打印 `Hello World!` 到创造一个世界。** Genesis 是运行在 Nexys A7-100T 上的 FPGA 像素沙盒。终端里的一行文字可以成为地形的起点。字母的笔画散成沙粒，倾斜开发板能改变沙粒的落点，雨水沿着你塑造的地形汇集，种子在沙地上扎根。
+**English** | [简体中文](README.zh-CN.md)
 
-![植物精灵的 RTL 渲染示例，展示草丛、不同花期的花株与树木](docs/garden.png)
+**From printing `Hello World!` to creating a world.**
 
-[终端命令](#终端命令) · [昼夜与四季](#昼夜与四季) · [沙水模拟](#world-沙水模拟) · [自由造景](#god-自由造景) · [构建与验证](#构建与验证)
+Genesis is a pixel sandbox for the Nexys A7-100T, built around a RISC-V CPU and a custom 2D GPU. Type a few words and watch the letters fall apart into grains of sand. Tilt the board to shape the terrain. Rain collects in the valleys, and seeds take root along the water's edge.
 
-## 设计与硬件架构
+![Hello World! falls into dunes. Rain feeds a garden through the seasons, then a tilt sends the sand sliding.](docs/genesis.gif)
 
-**显存也是物理网格。** 在 320×240 的世界里，每格占一个字节。显示时，GPU 用它查找颜色。模拟时，物理引擎用它识别物质。例如，GPU 用沙粒的索引画出字母，下一帧物理引擎就能直接让这些笔画散落。
+*Accelerated [SoC simulation](docs/development.md#demo-capture) of v1.2.0 with simulated keystrokes and tilt.*
 
-| 模块 | 分工 |
+[Build and test](#build-and-test) · [Hardware](#hardware-design) · [Commands](#terminal-commands) · [Controls](#world-controls) · [Seasons](#day-night-and-seasons)
+
+## First run
+
+[Program the board](#build-and-test), lay it flat, then type `genesis` at the `genesis>` prompt and press Enter. Once the garden blooms, lower one edge of the board. Watch what happens to the plants as the sand slips out from under them. Press **C** to change seasons or **Q** to return to the terminal.
+
+Try `genesis Hello NJU!` to start with your own words. To draw on a level bed of sand, enter [`god`](#free-build).
+
+**No board?** With Python 3.8+ and Icarus Verilog, run `python3 scripts/sim.py --unit` to test the hardware modules. See [tool setup](docs/development.md#tools).
+
+## Hardware design
+
+**The framebuffer doubles as the physics grid.** Each cell in the 320 × 240 world holds one byte. The GPU looks up its color in a palette. The physics engine reads the same byte as a material and its state. Draw a letter in sand and its strokes can fall on the very next step.
+
+| Component | How it works |
 | --- | --- |
-| [RV32I 处理器](rtl/core/rv32ip.v)与[固件](software/graphics/scene.c) | 25 MHz 五级流水线处理器运行裸机 C 程序，读取键盘和板载 ADXL362 加速度计，通过内存映射寄存器向 GPU 发送命令 |
-| [二维 GPU](rtl/gpu/gpu.v) | 硬件绘制矩形、直线和字形。两块片上显存轮流显示和更新，在垂直同步时交换。世界放大两倍输出到 VGA，终端文字保留 640×480 原生分辨率 |
-| [物理引擎](rtl/physics/physics_engine.v) | 每次 `STEP` 按 2×2 分块更新物质位置，逐帧错开分块边界，让沙水跨块流动。含水场景再做一次[水流扩散](rtl/physics/water_sweep.v)，让积水铺开 |
-| [植物渲染](rtl/gpu/plant_sprites.v) | 一株植物只用根部的一格记录种类和年龄。GPU 在 VGA 扫描时逐行绘制枝叶和花冠，一格树根就能长出 62 格高的树 |
+| [RV32I CPU](rtl/core/rv32ip.v) and [firmware](software/graphics/scene.c) | A five-stage pipeline runs bare-metal C at 25 MHz. The firmware reads the keyboard and onboard ADXL362 accelerometer, then sends commands to the GPU through memory-mapped registers. |
+| [2D GPU](rtl/gpu/gpu.v) | Hardware draws rectangles, lines and glyphs. Two on-chip buffers swap at the frame boundary. The world scales up 2× for VGA while terminal text stays at 640 × 480. |
+| [Physics engine](rtl/physics/physics_engine.v) | Each `STEP` updates 2 × 2 blocks. The grid shifts between steps so grains and droplets can cross block boundaries. A [second pass](rtl/physics/water_sweep.v) spreads pools of water. |
+| [Plant sprites](rtl/gpu/plant_sprites.v) | One root cell stores a plant's species and age. The GPU draws stems, leaves and flowers one scanline at a time. A single root can support a tree 62 cells tall. |
 
-电路连接、寄存器和时序预算见[架构文档](docs/architecture.md)。
+See the [architecture guide](docs/architecture.md) for the data paths, memory map and frame budget.
 
-## 终端命令
+## Terminal commands
 
-在 `genesis>` 后输入小写命令，按回车执行。`[text]` 表示可选文字，省略时使用 `Hello World!`。
+Enter lowercase commands at `genesis>` and press Enter. Optional `[text]` defaults to `Hello World!`.
 
-| 命令 | 功能 |
+| Command | Action |
 | --- | --- |
-| `genesis [text]` | 自动播放开场、落沙、降雨和播种，随后可继续操控世界 |
-| `world [text]` | 进入[沙水模拟](#world-沙水模拟)，切换场景和控制重力 |
-| `god` | 进入[自由造景](#god-自由造景)，绘制地形、种植和控制天气 |
-| `demo` | 显示动态湖景。空格切换终端叠加，其他字符键退出 |
-| `create [text]` | 在星空中显示金色文字，按任意字符键退出 |
-| `game` | 在 1–32 中猜种子的位置，共六次机会。输入 `quit` 退出 |
-| `tilt` | 读取三轴加速度和采样序号。`waiting` 表示启动中，`fault` 表示传感器故障 |
-| `hello`、`echo text` | 输出 `Hello World!` 或指定文字 |
-| `time`、`fib n` | 查看复位后的毫秒数，或计算第 n 个斐波那契数（0–47） |
-| `help`、`clear` | 列出命令、清屏 |
+| `genesis [text]` | Play the opening sequence, from falling sand to rain and seeds, then take control of the garden. |
+| `world [text]` | Enter the [sand and water simulation](#sand-and-water), switch scenes and steer gravity. |
+| `god` | [Draw terrain](#free-build), plant seeds and change the weather. |
+| `demo` | Watch the lake at sunset. Space toggles the terminal overlay. Any other character key exits. |
+| `create [text]` | Display gold lettering against a starry sky. Press any character key to exit. |
+| `game` | Find a seed hidden between 1 and 32 in six guesses. Enter `quit` to leave. |
+| `tilt` | Read the three axes and sample number. `waiting` means startup is in progress. `fault` indicates a sensor error. |
+| `hello`, `echo text` | Print `Hello World!` or your text. |
+| `time`, `fib n` | Show milliseconds since reset or compute the nth Fibonacci number (0–47). |
+| `help`, `clear` | List commands or clear the terminal. |
 
-## 世界操作
+## World controls
 
-进入世界后，按键直接生效。**空格**切换暂停与运行，**Q** 返回终端，**CPU RESET** 重启系统。
+Keys take effect immediately. **Space** pauses or resumes, **Q** returns to the terminal and **CPU RESET** restarts the system.
 
-### world 沙水模拟
+### Sand and water
 
-`world` 默认停在 **1Sand** 沙字场景。重力跟随开发板倾斜。将开关一侧朝向自己，压低哪一边，沙水就向哪一边流动。暂停时也能通过顶栏的金色字母预览重力方向。
+`world` starts paused in **1Sand**. Hold the board with the switches facing you. Lower an edge to pull sand and water toward it. The gold letter in the top bar previews gravity even when paused.
 
-| 按键 | 功能 |
+| Key | Action |
 | --- | --- |
-| 1 / 2 / 3 / 4 | 沙字 / 瀑布 / 沙水混合 / 花园。沙字和花园初始暂停，另外两个场景自动运行 |
-| W / A / S / D | 将重力锁定为上 / 左 / 下 / 右 |
-| T | 恢复倾斜控制 |
-| F | 开关降雨，花园冬季改为降雪 |
-| G | 播种一次。暂停时最多暂存一批，恢复运行后播撒 |
-| R | 重置当前场景，恢复向下重力，保留当前控制方式 |
+| 1 / 2 / 3 / 4 | Sand letters / waterfall / sand and water / garden. Scenes 1 and 4 start paused. Scenes 2 and 3 run immediately. |
+| W / A / S / D | Lock gravity up / left / down / right. |
+| T | Return to tilt control. |
+| F | Toggle rain, or snow in the winter garden. |
+| G | Scatter seeds. While paused, queue one batch for the next step. |
+| R | Rebuild the scene with gravity pointing down. Keep the current control mode. |
 
-`genesis` 可按空格跳过片头。花园从春日黎明开始，依次落沙、降雨、播种，自动段结束后按 SW9、SW8 计时。按 F、G、N、C、拨动选季开关、按 R 或切换场景可提前接管。
+In `genesis`, press Space to skip the title. The garden starts at dawn in spring. Sand falls, rain starts and two batches of seeds drop. SW9 and SW8 set the clock speed after the sequence. To take over early, press F, G, N or C, move the season switches, reset with R or change scenes.
 
-### god 自由造景
+### Free build
 
-`god` 从一层沙床开始，白色光标标出落笔位置。**暂停时也能绘制**。进入时读取开关位置，之后拨动开关只更新对应选项，以屏幕高亮为准。
+`god` starts with a sand bed and a white cursor. **You can draw while paused.** The firmware reads all switches on entry. Moving a switch later changes only its group, so the highlighted settings on screen reflect any keyboard overrides.
 
-| 功能 | 键盘 | 开发板 |
+| Action | Keyboard | Board |
 | --- | --- | --- |
-| 移动光标 | W / A / S / D | 上 / 左 / 下 / 右按钮 |
-| 使用工具 | E | 中心按钮 |
-| 选择工具 | 1–8 | SW2、SW1、SW0，见下表 |
-| 暂停 / 运行 | 空格 | SW3 拨下 / 拨上 |
-| 晴 / 弱 / 强降水 | F 循环切换 | SW4、SW5 都拨下为晴天。SW4 弱，SW5 强优先。冬季下雪，跨季保留档位 |
-| 固定向下 / 跟随倾斜 | — | SW7 拨下 / 拨上 |
-| 重建沙床 | R | — |
+| Move cursor | W / A / S / D | Up / left / down / right buttons |
+| Use tool | E | Center button |
+| Pick tool | 1–8 | SW2, SW1 and SW0, listed below |
+| Pause / run | Space | SW3 down / up |
+| Clear / light / heavy precipitation | F cycles | SW4 and SW5 down for clear skies. SW4 gives light rain, SW5 takes priority for heavy rain. In winter the same setting gives snow. |
+| Gravity down / tilt | — | SW7 down / up |
+| Rebuild sand bed | R | — |
 
-**工具选择**　开关拨下为 0，拨上为 1。
+**Tools** · A switch down reads 0 and up reads 1.
 
-| 数字键 | SW2 SW1 SW0 | 工具 | 数字键 | SW2 SW1 SW0 | 工具 |
+| Key | SW2 SW1 SW0 | Tool | Key | SW2 SW1 SW0 | Tool |
 | --- | --- | --- | --- | --- | --- |
-| 1 | `000` | 沙 Sand | 5 | `100` | 树种 Tree |
-| 2 | `001` | 岩石 Rock | 6 | `101` | 草种 Lawn |
-| 3 | `010` | 水 H2O | 7 | `110` | 橡皮 Rub |
-| 4 | `011` | 花种 Bud | 8 | `111` | 雪 Snow |
+| 1 | `000` | Sand | 5 | `100` | Tree seed (Tree) |
+| 2 | `001` | Rock | 6 | `101` | Grass seed (Lawn) |
+| 3 | `010` | Water (H2O) | 7 | `110` | Eraser (Rub) |
+| 4 | `011` | Flower seed (Bud) | 8 | `111` | Snow |
 
-顶栏用金色标出当前工具。底栏用青色标出 Sun、Rain 或 Snow，强降水时对应名称后会亮起 +。Run 和 Pause 显示运行状态，E:Draw 和 Q:Exit 提示绘制和退出。
+The top bar highlights the tool in gold. The bottom bar highlights Sun, Rain or Snow in cyan. A lit + marks heavy precipitation. Run and Pause show the current state, alongside E:Draw and Q:Exit.
 
-画笔只填充空处。按住中心按钮可连续绘制沙、岩石、水、雪或擦除。种子每次放一粒，擦除根部可移除整株植物。H2O 和 Snow 四季都能用，非冬季运行时雪会逐渐融化。
+Brushes fill empty cells. Hold the center button to paint sand, rock, water or snow continuously, or to erase. Seeds drop one at a time. Erasing a root removes the whole plant. H2O and Snow work year-round. Outside winter, snow melts as the world runs.
 
-### 昼夜与四季
+### Day, night and seasons
 
-v1.2.0 的花园支持昼夜和四季。输入 `world` 后按 **4**，或直接进入 `god`，从春日正午开始。前三个物理场景保持原有光照与雨水规则。
+Enter `world` and press **4**, or enter `god`, to start at noon in spring. The first three physics scenes keep their own lighting and rain rules.
 
-| SW9 SW8 | 模式 | 一天     | 一季     | 一年       |
-| ------- | ---- | -------- | -------- | ---------- |
-| 00      | 静止 | 保留时刻 | 保留季节 | —          |
-| 01      | 慢速 | 3 分钟   | 9 分钟   | 36 分钟    |
-| 10      | 普通 | 60 秒    | 3 分钟   | 12 分钟    |
-| 11      | 演示 | 20 秒    | 40 秒    | 2 分 40 秒 |
+| SW9 SW8 | Clock | Day | Season | Year |
+| --- | --- | --- | --- | --- |
+| 00 | Stopped | Hold time | Hold season | — |
+| 01 | Slow | 3 min | 9 min | 36 min |
+| 10 | Normal | 60 s | 3 min | 12 min |
+| 11 | Demo | 20 s | 40 s | 2 min 40 s |
 
-切速保留当前进度。**00** 时沙水、云、植物、降水和融雪仍能运行。**空格暂停**会同时冻结它们，恢复时从原处继续。
+Changing speed preserves progress. With **00**, sand, water, clouds, plants, precipitation and melting still advance. **Space** pauses all of them.
 
-- **N** 跳到下个时段。依次为 05:00 黎明、06:30 日出、09:00 上午、12:00 正午、16:00 午后、18:00 日落、19:30 黄昏和 22:00 深夜。
-- **C** 跳到下一季开头，保留时刻。也可拨动 **SW11 SW10**，用 00、01、10、11 选春、夏、秋、冬。只在位置改变时选季。暂停时也能预览，地形和树龄保持不变。
-- 夏天树冠逐渐增密。秋天部分树木变成金红色，落叶和花瓣随风飘散。冬天落叶树留下枝干，常青树保留绿叶。按 **F** 开启降雪，雪会顺着重力滑落、堆积。停雪后按 **C** 回春，运行时积雪逐格变成水，可以浇灌种子。
+- **N** skips to the next time of day. The stops are 05:00 dawn, 06:30 sunrise, 09:00 morning, 12:00 noon, 16:00 afternoon, 18:00 sunset, 19:30 dusk and 22:00 night.
+- **C** starts the next season at the current time of day. Change **SW11 SW10** to 00, 01, 10 or 11 for spring, summer, autumn or winter. The switches act only when moved. Preview seasons while paused without changing terrain or plant ages.
+- Crowns thicken in summer. In autumn some trees turn gold or red, and leaves and petals drift away. In winter deciduous trees lose their leaves while evergreens stay green. Press **F** to start snowfall. Watch snow slide and pile up, stop the snow, then press **C** for spring. Meltwater can germinate seeds.
 
-### 生长与板载反馈
+### Growth and board feedback
 
-以下规则适用于 `world`、`genesis` 和 `god`。
+![Plant sprites rendered by the RTL, from grass and flower buds to mature trees](docs/garden.png)
 
-- **生长**　世界运行时，种子正下方有沙、同一分块左侧或右侧有水，就能吸收一滴水并扎根。雪要先融化。最多同时生长 36 株。
-- **枯萎**　根部正下方的沙流走后，植株会逐渐缩小，草最快，花次之，树最慢。沙土及时回填，植株就能恢复生长。完全枯萎后，植株变回同品种的种子，随重力移动。
-- **音效**　J8 接有源音箱，拨起 SW6 开启音效，拨下静音。
-- **LED16**　琥珀色表示暂停。运行时，绿色、青色、紫色分别表示晴天、弱降水、强降水。
+These rules apply to `world`, `genesis` and `god`.
 
-## 构建与验证
+- **Growth** requires sand directly below a seed and water on either side within the same block. The seed consumes one drop and takes root. Snow must melt first. Up to 36 plants can grow at once.
+- **[Wilting](https://github.com/FelixFa06/Genesis/releases/tag/v1.2.0)** begins when the sand under a root moves away. Grass shrinks fastest, flowers next and trees last. Restore the sand in time and the plant can recover. Otherwise it becomes a seed of the same species and moves with gravity.
+- **Audio** plays through powered speakers connected to J8. Raise SW6 to enable sound or lower it to mute.
+- **LED16** glows amber while paused. When running, green means clear, cyan means light precipitation and purple means heavy precipitation.
 
-连接 VGA 显示器、USB 键盘（USB Host）和 JTAG。安装 Python 3.8+、支持 RV32I/ILP32 的裸机 RISC-V GCC 及支持 Artix-7 的 Vivado。在仓库根目录运行，Windows 可将 `python3` 换成 `python`。
+## Build and test
+
+Connect a VGA display, a keyboard to the USB Host port and a JTAG cable. Install Python 3.8+, a bare-metal RISC-V GCC toolchain with RV32I/ILP32 support and Vivado with Artix-7 support. Run these commands from the repository root. On Windows, use `python` in place of `python3` if needed.
 
 ```sh
-python3 scripts/build.py build   # 编译固件、检查时序并生成 build/genesis.bit
-python3 scripts/build.py prog    # 通过 JTAG 配置 FPGA，断电后失效
+python3 scripts/build.py build   # Compile firmware, check timing and write build/genesis.bit
+python3 scripts/build.py prog    # Program over JTAG until power-off
 ```
 
-无开发板时可用 Icarus Verilog 运行 `python3 scripts/sim.py --unit`。安装交叉编译器后，运行 `python3 scripts/sim.py` 可同时验证固件和整机。
+With Icarus Verilog and the cross-compiler installed, run `python3 scripts/sim.py` for unit tests and a full SoC simulation with the firmware.
 
-更多工具配置与测试方法见[开发指南](docs/development.md)。
+See the [development guide](docs/development.md) for tool setup, test coverage and board checks.
 
-## 未来展望
+## Future directions
 
-从一行文字创造世界之后，下一步可以探索让它自行演化。
+Once a world can grow from a line of text, what might it do on its own?
 
-- **天气与声音**　加入雷电、流星和随天色变化的配乐。
-- **物质交互**　让火焰点燃树木，水受热变成蒸汽、遇冷凝成雨滴，岩浆遇水变成岩石。
-- **生态演化**　让根系固定沙土，水分和季节影响植株寿命，枯萎时枝叶逐渐变黄。成熟植株结出随风传播的种子，后代的耐旱性等特征也可能发生变化。
-- **地形与存档**　用程序生成山谷、河流和洞穴，通过 SD 卡保存和载入世界。
-- **硬件与系统**　为 GPU 增加粒子特效和动态光照，用 DDR2 支持更大的地图，探索处理器中断、缓存与简易操作系统。
+- **Weather and sound** could bring lightning, meteor showers and music that follows the sky.
+- **Material interactions** could let fire spread through trees, steam condense into rain and lava cool into rock on contact with water.
+- **Ecology** could let roots hold soil in place and moisture affect lifespan. Leaves could yellow as plants wilt, and windblown seeds could inherit different tolerances to drought.
+- **Terrain and saves** could combine procedural valleys, rivers and caves with worlds saved to an SD card.
+- **Hardware** experiments could explore GPU particles and dynamic lighting, larger maps in DDR2, interrupts, caches and a small operating system.
 
-## 许可与来源
+## License and origins
 
-Genesis 源于南京大学数字逻辑与计算机组成实验 Lab12，可独立构建。项目原创部分采用 [MIT 许可证](LICENSE)。课程代码、字模和约束等第三方材料保留原有权利，其再分发许可仍待核实，详见[项目来源](docs/origins.md)。
+Genesis grew out of Lab 12 of Nanjing University's Digital Logic and Computer Organization course. It builds independently. Original contributions use the [MIT License](LICENSE). Digilent pin assignments retain their [upstream MIT notice](docs/Digilent-LICENSE.txt). Redistribution permissions for some course code, keyboard tables and the bitmap font remain unverified. See [source provenance](docs/origins.md).

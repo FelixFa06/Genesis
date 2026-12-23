@@ -1,60 +1,77 @@
-# Genesis 开发与验收
+# Developing and testing Genesis
 
-[操作速查](../README.md#世界操作) · [架构与 MMIO](architecture.md) · [项目来源](origins.md)
+**English** | [简体中文](development.zh-CN.md)
 
-## 工具准备
+[Controls](../README.md#world-controls) · [Architecture and MMIO](architecture.md) · [Source provenance](origins.md) · [Test results](#verification-record)
 
-- 安装 Python 3.8+ 和支持 Artix-7 的 Vivado。只有 `--xsim` 和 `--pins` 需要 XSim。优先使用 `GENESIS_VIVADO` 指定的可执行文件，其次查找 PATH。Windows 还会尝试检测已注册的 Vivado 安装。Linux 可先加载 Vivado 的 `settings64.sh`。
-- 交叉工具链需支持 RV32I/ILP32。自动识别 `riscv64-unknown-elf-`、`riscv32-unknown-elf-` 和 `riscv-none-elf-`，也可用 `CROSS_COMPILE` 指定含末尾连字符的前缀。
-- Windows 可直接使用原生工具链。设置 `$env:GENESIS_WSL = 'Ubuntu'` 可将固件编译和 Icarus 交给 WSL，Vivado 留在 Windows。若检测到仓库本地 Linux GCC 且未指定前缀，会自动选择 Ubuntu。
-- Ubuntu 下可运行 `sudo apt-get install gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf iverilog`。Icarus 仅用于开发回归。烧录只需要 Vivado 和驱动。
+## Tools
 
-## 构建和上板
+Start with Python 3.8 or later. Choose the tools for the part you want to run.
 
-从仓库根目录运行。以下示例使用 Windows PowerShell，Linux 把 `python` 换成 `python3`。
+| Task | Additional tools |
+| --- | --- |
+| Unit tests | Icarus Verilog (`iverilog` and `vvp`) |
+| Icarus SoC simulation | Icarus and bare-metal RISC-V GCC with binutils for RV32I/ILP32 |
+| Bitstream build | RISC-V toolchain and Vivado with Artix-7 support |
+| RTL or routed pin simulation in Vivado | Same as the build, including XSim |
+| Program an existing build | Vivado, cable drivers and a Nexys A7-100T connected over JTAG |
 
-```powershell
-python scripts/build.py build
-python scripts/build.py prog
+On Ubuntu, install the tools for both Icarus test suites with
+
+```sh
+sudo apt-get install gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf iverilog
 ```
 
-- `build` 撤下旧比特流，编译固件，综合并布局布线。建立和保持时序检查通过后输出资源利用率和时序摘要，生成 `build/genesis.bit`。构建不运行仿真。
-- `prog` 只接受有效且未过期的比特流。连接一个 JTAG 目标和一颗匹配的 xc7a100t。断电后配置失效。
-- `python scripts/build.py clean` 可在所有任务结束后清理中间目录、比特流、日志、波形和已知仿真截图，保留 `build/linux-tools/`。正常构建会回收临时工作区，无需事先清理。
+- The scripts search for `riscv64-unknown-elf-`, `riscv32-unknown-elf-` and `riscv-none-elf-`. To use a different prefix, set `CROSS_COMPILE` including the trailing hyphen.
+- Set `GENESIS_VIVADO` to the Vivado launcher, or put it on `PATH`. On Linux you can source Vivado's `settings64.sh`. Windows also checks registered installations.
+- Windows supports native tools. To run the cross-compiler and Icarus under WSL while keeping Vivado on Windows, set `$env:GENESIS_WSL = 'Ubuntu'` in PowerShell. If the local Linux GCC exists under `build/linux-tools/` and no toolchain prefix is set, the scripts select Ubuntu automatically.
 
-新增可综合模块时更新 [rtl/files.f](../rtl/files.f)，使用仓库相对路径和正斜杠，注意大小写。脚本自动发现 `software/` 下的 C 文件。修改寄存器时同步检查 [board.h](../software/include/board.h)、[SoC](../rtl/soc/genesis_soc.v) 和[地址表](architecture.md#runtime-and-memory-map)。
+Run all commands from the repository root. On Windows, substitute `python` for `python3` if needed.
 
-## 开发测试
+## Build and program
 
-开发和 CI 使用独立的 `scripts/sim.py`。以下命令均不会改写上板文件。
-
-```powershell
-python scripts/sim.py          # Icarus 单元测试和整机仿真
-python scripts/sim.py --unit   # 仅 Icarus 单元测试，无需 GCC
-python scripts/sim.py --quick --jobs 6             # 并行快速回归，含固件启动
-python scripts/sim.py --bench tb_gpu tb_physics --jobs 2  # 两个完整测试台
-python scripts/sim.py --xsim   # XSim RTL 整机仿真
-python scripts/sim.py --pins   # 重新综合、布局布线、检查时序，再用 XSim 做引脚功能仿真
+```sh
+python3 scripts/build.py build
+python3 scripts/build.py prog
 ```
 
-Icarus 默认串行完整运行。`--bench` 可多次指定，名称见 `--help`，只有 `tb_top` 需要重编固件。`--jobs N` 限制并行数，各测试台使用独立目录，实时输出带名称的检查点、结果和耗时。选中整机时先编译固件，失败即停止。三个选项仅适用于 Icarus，Windows、Linux 和 WSL 的用法相同。
+- `build` removes the previous bitstream, compiles the firmware, runs synthesis, placement and routing, and checks setup and hold timing. It reports utilization and timing and writes **`build/genesis.bit`**. Simulation is a separate step.
+- `prog` requires a current, valid bitstream, one JTAG target and one matching xc7a100t device. Programming is volatile. Powering off clears the configuration.
+- Once all jobs finish, `python3 scripts/build.py clean` removes intermediate workspaces, the bitstream, logs, waveforms and known simulation snapshots. It preserves `build/linux-tools/`. Normal builds clean up their own workspaces.
 
-`--quick` 保留面板与植物、ROM、键盘和 SPI 测试，GPU 检查到绘图和翻页，物理检查局部规则、屏障和四向 20 步守恒，整机检查到启动、VGA、退格及 `hello`。长程守恒、生态、天气与整机场景仍需完整回归。
+Add synthesizable modules to [rtl/files.f](../rtl/files.f) with case-sensitive, repository-relative paths and forward slashes. The build discovers C files under `software/` automatically. For MMIO changes, check [board.h](../software/include/board.h), the [SoC](../rtl/soc/genesis_soc.v) and the [memory map](architecture.md#runtime-and-memory-map) together.
 
-单元与整机回归以 `GENESIS PASS` 为通过标志。整机测试用加速的 PS/2 帧驱动固件，检查终端、VGA、场景切换、倾斜和板载交互。修改提示符或命令输出行数时，同步更新 [tb_top.v](../sim/tb_top.v) 的光标断言。
+## Simulation
 
-`--pins` 独立生成布线后网表，从 PS/2 输入编辑序列，逐像素核对 VGA 前六行。通过标志为 `GENESIS PINS PASS`。该测试不覆盖板外信号延迟。
+[sim.py](../scripts/sim.py) runs independently of the bitstream build. These commands leave `build/genesis.bit` untouched.
 
-Linux CI 还用宿主 C 编译器直接测试固件时钟。该测试通过指定时间戳跨过午夜、季节和整年边界，不用等待真实的一年。
+```sh
+python3 scripts/sim.py --unit                         # Icarus unit tests, no GCC
+python3 scripts/sim.py --quick --jobs 6               # Short regression including firmware boot
+python3 scripts/sim.py --bench tb_gpu tb_physics --jobs 2
+python3 scripts/sim.py                                # All Icarus benches, including the SoC
+python3 scripts/sim.py --xsim                         # RTL system test in XSim
+python3 scripts/sim.py --pins                         # Implement, check timing and test routed pins
+```
+
+Icarus runs full tests serially by default. Repeat `--bench` or list several benches together. Use `--help` for names. `--jobs N` limits concurrency. Each bench has its own directory and reports progress and elapsed time. Only `tb_top` needs firmware. When selected, the script builds it before scheduling any tests and stops if compilation fails. The selection, parallelism and quick options apply only to Icarus.
+
+`--quick` retains panel, plant sprite, ROM, keyboard and SPI checks. It exercises GPU drawing and swapping, local physics rules, barriers and 20 conservation steps across four directions. The system test runs through boot, VGA, backspace and `hello`. Run full benches for long-term conservation, plant life cycles, weather and scene transitions.
+
+Look for `GENESIS PASS` in unit and system tests. The system bench drives the firmware with accelerated PS/2 frames. If the prompt or output line counts change, update the cursor assertions in [tb_top.v](../sim/tb_top.v).
+
+`--pins` builds a separate routed netlist, edits a command over PS/2 and compares the first six VGA lines pixel by pixel. Look for `GENESIS PINS PASS`. This functional simulation excludes off-board delays.
+
+Linux CI also tests the firmware clock using a host C compiler. Synthetic timestamps cross midnight and season and year boundaries immediately.
 
 ```sh
 cc -std=c11 -Wall -Wextra -Werror -Isoftware/include sim/test_world_time.c -o /tmp/genesis-clock
 /tmp/genesis-clock
 ```
 
-## 实板验收顺序
+## Board checklist
 
-将显示器接入 VGA，将键盘接入 USB Host，接好 JTAG 并上电。运行 `prog`。若使用 Hardware Manager 手动烧录，只选择 `build/genesis.bit`。配置完成后和按下再松开 CPU RESET 后都应看到以下画面。
+Connect a VGA display, a keyboard to USB Host and a JTAG cable. Power on and run `prog`. If using Hardware Manager manually, select only `build/genesis.bit`. Check for the following screen after programming and again after pressing and releasing CPU RESET.
 
 ```text
 GENESIS   /   RV32I   /   25 MHz   /   v1.2.0
@@ -63,165 +80,109 @@ Try genesis for the show, god to create, or help.
 genesis>
 ```
 
-若无法输入，按住 Shift 检查 LED[0] 亮起、松开后熄灭，帮助区分键盘接收与终端处理问题。
+If typing has no effect, hold Shift and check that LED[0] lights up, then goes out on release. This helps isolate keyboard reception from terminal processing.
 
-### 让体验者亲手造景
+### Build a garden by hand
 
-1. 将 SW0–11 全部拨下，输入 `god`。屏幕显示一层沙床和白色光标，世界暂停。按住中心键并移动方向键，在空中画一小段沙。松手后沙应停在原地。
-2. 移到空白处，只拨起 SW0 和 SW1，顶栏 Bud 变金色。点按中心键放一粒花种。再平移约 30 个世界像素，放下 SW0、SW1，拨起 SW2，选中 Tree 并种树。种子应显示为橙色小点。
-3. 拨起 SW3 让世界运行，观察沙粒和种子下落。拨起 SW4 下雨，或者拨起 SW5 加大雨量。水流到种子旁后观察发芽，关雨后植株继续长大。花朵有四种配色，花苞会逐渐展开。
-4. 拨下 SW3 暂停。按 7 选择 Rub 擦掉树根，整棵树应消失，周围的沙和水仍然静止。按 8 选择 Snow，按住中心键并移动光标画一条雪带，确认暂停时不融化。按 R 重建沙床，Q 返回终端。
+1. Lower SW0–11 and enter `god`. Look for a sand bed, a white cursor and a paused world. Hold the center button and move with the direction buttons. Sand drawn in midair should stay there on release.
+2. Move to empty space. Raise only SW0 and SW1. Check that Bud turns gold. Tap the center button to place one flower seed. Move about 30 world pixels sideways. Lower SW0 and SW1 and raise SW2 to plant a tree. Seeds appear as orange dots.
+3. Raise SW3 to run. Start light rain with SW4 or heavy rain with SW5. Once water reaches the seeds and they sprout, turn the rain off. Plants keep growing. Look for four flower colors and buds opening gradually.
+4. Lower SW3. Select 7 (Rub) and erase a root. The entire plant should disappear while sand and water stay still. Select 8 (Snow) and draw a stripe of snow. It should stay frozen while paused. Press R to rebuild and Q to exit.
 
-对照 [god 操作表](../README.md#god-自由造景)，混用键盘和开关，确认只有改变的开关组接管对应选项。观察 LED16 是否随暂停和天气同步切换。
+Mix keyboard and board input using the [tool table](../README.md#free-build). Only the switch group you move should take over. Verify LED16 follows pause and weather. Connect powered speakers to J8 and raise SW6. Listen for the title, tool, drawing and germination cues, and for rain intensity. Pausing stops the rain sound. Lowering SW6, quitting or resetting should mute the output.
 
-板上音频通过 J8 输出，接有源音箱后开 SW6。检查片头提示音、选工具、落笔和发芽短音，以及随雨量变化的雨声。暂停应停雨声，关 SW6、按 Q 或复位应静音。
+Brushes fill empty cells. The eraser clears a 9 × 9 area. Roots collide with particles. Water can overlap foliage and rock hides it. At 36 plants, more seeds wait for a free slot. Rainwater does not evaporate, so turn off rain before the basin fills.
 
-画笔仅填空处，橡皮可清除 9×9 区域内的物质。植株只在根处参与物理碰撞，枝叶可以与水重叠，岩石会遮住枝叶。最多同时显示 36 株，满额时余下的种子会等待空位。雨水不会自行蒸发，建议演示时及时停雨。
+To check one plant, lower SW0–11, re-enter `god` and tap S seven times. Press 4 then E to plant a flower, followed by 3 then E at the same position to water it. Press Space and move the cursor away. Reset with R, pause and repeat with 5 for a tree. Mature flowers reach 31–34 cells and a spring tree reaches 62 including the root. Inspect the top of the crown and erase the root to check that all foliage disappears.
 
-单株检查时，将 SW0–11 全部拨下，重新进入 `god`。点按 S 七次到达沙面，按 4、E 播种，原地按 3、E 浇水。按空格运行并移开光标。按 R 重建沙床，暂停后将 4 换成 5 重复操作。成熟花株为 31–34 格，春天的树为 62 格（含根）。观察树冠上沿是否完整，擦除根后枝叶是否全部消失。
+### Day, night and seasons
 
-### v1.1.0 昼夜与四季验收
+1. With all switches down, enter `world` and press 4. While paused, use N to step from noon through sunset, dusk, night and dawn. Sand letters should stay fixed. Water, branches, rock and controls should remain visible at night. Preview gravity with WASD and finish with S.
+2. Press R and Space. With SW9 SW8 at 00, clouds and sand should move while the sun stays at noon. At 11 a day lasts about 20 seconds. Change to 10, 01 and 00 without resetting the sun or moon. Pause and resume to check continuity.
+3. In `god` plant several trees and flowers. Press C for summer and select 11 to watch crowns thicken. At autumn, switch to 00. Look for drifting leaves and petals without flicker where plants overlap. Pause and draw. The cursor should move and petals should freeze.
+4. Set SW11 SW10 to 11. Compare bare branches and evergreens. Use F or SW4 and SW5 for light and heavy snow. Check Snow, the + indicator and wind on J8. While paused, only the snow brush should add snow. Resume and check accumulation on slopes. In 4Grow use WASD to test all directions and barriers.
+5. Leave the winter switches in place and press C while paused. Check that the intensity persists, the footer returns to Rain and snow stays put. Stop precipitation and resume. Snow should melt gradually and feed seeds. Reset with R for spring noon. Recheck scenes 1–3, `create`, `demo` and terminal colors.
+6. From spring noon, run at 11 for about 160 seconds. Check four season changes, eight day cycles and continuity of plants and terrain. Repeat with water and all plant slots in use. Record the commit, tool versions, timing and board observations.
 
-1. 全部拨下，进入 `world` 按 4。春日正午暂停时依次按 N，观察日落、黄昏、深夜和黎明。确认沙字位置不变，夜间能看清水面、枝干、岩石和工具栏。按 WASD 预览重力，再按 S 恢复向下。
-2. 按 R、空格，SW9 SW8 保持 00。云层移动、沙字下落，太阳停在正午。切到 11，约 20 秒走完一天。中途切 10、01，再回 00，检查日月没有跳回起点。空格暂停并等待，再恢复，观察云和太阳从原处继续。
-3. 在 `god` 种多棵树和花，按 C 入夏，开 11 观察树冠在夏季逐渐增密。入秋后切回 00，检查落英继续飘落，重叠植物无闪烁。暂停后仍能移动光标和绘制，落英保持静止。
-4. 拨动 SW11 SW10 到 11，检查落叶树枝干和常青树。F 或 SW4、SW5 选小雪、大雪，核对底栏 Snow、强度 + 和 J8 风声。暂停绘制时只有雪笔能添加积雪。恢复后观察坡面积雪。在 4Grow 用 WASD 检查四向移动和阻挡。
-5. 保持冬季开关不动，暂停按 C，天气档位保留，底栏回到 Rain，雪仍在原地。关降水再运行，积雪分批变水，融水可使种子发芽。按 R 回春日正午，退出后检查 `world` 前三景、`create`、`demo` 和终端颜色。
-6. 从春日正午开始让 11 连跑约 160 秒，检查四次换季、八次昼夜循环以及植物和地形延续。另用有水和满载植株的场景检查画面流畅性。记录测试使用的提交、工具版本、时序和实板现象。
+### The genesis sequence
 
-### 创世纪演示
+Lay the board flat and enter `genesis` or `genesis Hello NJU!`. Let it play. Times assume about 16.8 ms per frame. Terrain and the paths of seeds and water determine where plants grow.
 
-将板子平放，输入 `genesis` 并回车。也可以输入 `genesis Hello NJU!`，用自己的文字造景。
-演示期间无需按键。下面的时间以每次换帧约 16.8 ms 估算，实际生长位置和开花数量由沙地、水流和种子落点决定。
-
-| 阶段 | 观察内容 |
+| Stage | What to look for |
 | --- | --- |
-| 开场约 2.3 秒 | 星空中的双叶图案、金色 GENESIS 标题和闪烁的星点。空格跳过，Q 直接返回终端 |
-| 沙字停留约 1.5 秒 | 春日黎明，默认两行 Hello World!，底部为覆沙的阶梯岩床。空格可提前释放 |
-| 释放后约 4.4 秒 | 沙字堆成地形，F:Rain 变青，蓝色雨滴从上方落下 |
-| 释放后约 5.6 秒和 6.3 秒 | 前后两批橙色种子落下。约 9.1 秒时自动停雨，已经生成的水继续流动 |
-| 释放后约 10–16 秒 | 沙面附近出现嫩芽和枝叶，部分植株开花。倾斜开发板让沙土流走，观察失去支撑的植株逐渐枯萎 |
+| Opening, about 2.3 s | Two leaves, a gold GENESIS title and twinkling stars. Space skips ahead and Q exits. |
+| Letters held for about 1.5 s | Spring dawn, two lines of `Hello World!` by default and a stepped rock bed covered in sand. Space releases the letters early. |
+| 4.4 s after release | Sand forms dunes, F:Rain turns cyan and drops fall from above. |
+| 5.6 and 6.3 s | Two batches of orange seeds fall. Rain stops around 9.1 s and existing water keeps flowing. |
+| 10–16 s | Shoots, leaves and flowers appear. Tilt the board and watch plants wilt where sand moves away. |
 
-释放后的前 420 个运行帧从黎明过渡到正午，自动段结束后按 SW9、SW8 计时。
-运行中按空格会冻结物理和演示进度，底栏 Space 变金色。F、G、N、C 或拨动选季开关会接管自动流程，
-当时的降水状态以 Rain 或 Snow 的颜色为准。切景或 R 重置会清除降雨和待播种状态并结束自动流程。
-Q 返回原终端，再次输入 `genesis` 可重播。
+The first 420 running frames advance from dawn to noon. SW9 and SW8 take over the clock after the automatic sequence. Space freezes physics and the sequence together. Check for a gold Space label. F, G, N, C or a season switch takes control early. Read the Rain or Snow color for the current weather. Changing scenes or pressing R clears precipitation and queued seeds. Q restores the terminal. Enter `genesis` to replay.
 
-### 手动种植与边界检查
+### Plant life cycle and boundaries
 
-1. 输入 `world Genesis`，按 4 进入 Garden（顶栏 4Grow）。此时保留自定义文字并暂停。
-   按 S 锁定向下，空格释放。待地形稳定后按 G，观察干燥的种子落地后保持休眠。
-2. 按 F 降雨，约五秒后再按 F 停雨。种子正下方有沙、同一分块中左右相邻处有水时，
-   吸收一滴水并扎根。没有接触到水的种子可以继续休眠。
-3. 暂停后按 G，G:Seed 变绿。暂停时重复按 G 只保留一批，恢复后播撒。
-   暂停时切换 F 也不应提前产生粒子。四个场景均支持 F 和 G。
-4. 依次按 W、A、S、D。新粒子始终从顶栏下方出现，随后受当前重力影响。
-   岩石、天空色带和提示栏应保持固定。根部正下方仍有沙的植株保持原位。让成熟的草、花、树同时失去沙土，检查它们依次缩小并变回对应种子。按 T 恢复倾斜控制。
-5. 按 R 回到暂停的 Garden，再按 Q。确认终端历史和光标正常。
-   在开场和种植过程中分别测试 CPU RESET，应恢复开机终端。
+1. Enter `world Genesis` and select 4Grow with 4. Check the custom text and paused state. Press S and Space. Let the terrain settle, then press G. Dry seeds should stay dormant.
+2. Press F to start rain. Wait about five seconds, then press F again. A seed with sand below and water next to it in the same block consumes a drop and takes root. Dry seeds can remain dormant.
+3. Pause and press G repeatedly. G:Seed should turn green and only one batch should fall on resume. F should produce no particles until the next running step. Test F and G in all four scenes.
+4. Try W, A, S and D. New particles should enter under the top bar and follow gravity. Rock, sky bands and controls should stay fixed. Plants with sand beneath their roots should stay anchored. Remove support from mature grass, flowers and trees. Check that they shrink in that order and return to seeds of the same species. Refill sand early to test recovery. Press T for tilt.
+5. Press R for a paused garden and Q to check terminal history and cursor position. Test CPU RESET during the opening and during planting.
 
-生命规则见[架构文档](architecture.md#rain-and-plants)。降雨没有自动排水，手动持续降雨会逐渐灌满容器。
+See [rain and plants](architecture.md#rain-and-plants) for the detailed rules. Continuous rain will eventually fill the basin.
 
-### 倾斜控制
+### Tilt
 
-1. 将滑动开关一边朝向自己，板子平放。输入 `tilt` 回车，查看一次采样，例如
-   `X=-3 Y=2 Z=61 seq=18`。XYZ 是带符号原始格数，每格约 16 mg。平放时 X、Y 应接近零，
-   Z 绝对值约 62。序号从 63 回到 0。`waiting` 表示还在启动，`fault` 表示初始化或采样失败，
-   硬件会自动重试。若持续报错，先核对板卡和四根 ACL 引脚。
-2. 依次压低左、右、上、下四边，每次执行一次 `tilt`。当前预计依次以 Y 正、Y 负、X 负、
-   X 正为主。首次上板请记录实际读数。若方向不符，在
-   [scene.c](../software/graphics/scene.c) 的 `tilt_direction` 中统一调整轴与符号。
-3. 输入 `world Hello World!`，沙字初始暂停。压低左边，顶栏 A 应变金色，沙字仍原地不动。
-   按空格释放，观察沙粒向左散落，再压低下边，检查是否向下转。依次试四边。
-   明显倾斜后目标为 100 ms 内转向，平放 30 秒不误转，沿对角线轻晃不反复跳动。
-4. 按 D 后向左倾斜，方向应锁定向右。按 T 恢复跟随，方向转为左。暂停时也能预览。
-   `T:Tilt` 青色表示跟随，暗灰表示键盘接管，浅灰表示等待，橙色表示故障。
-   故障时保留方向，仍可按 WASD。传感器恢复后不会抢走键盘控制权。
+1. Hold the board flat with switches nearest you. Enter `tilt`. A typical reading is `X=-3 Y=2 Z=61 seq=18`. Each signed count represents about 16 mg. Expect X and Y near zero, absolute Z near 62 and sequence wrap from 63 to 0. `waiting` means startup and `fault` indicates initialization or sampling failure. The controller retries automatically. Check the board and four ACL pins if the error persists.
+2. Lower the left, right, top and bottom edges in turn and run `tilt` each time. The expected dominant readings are positive Y, negative Y, negative X and positive X. Record actual readings before adjusting `tilt_direction` in [scene.c](../software/graphics/scene.c).
+3. Enter `world Hello World!`. Tilt left while paused. A should turn gold without moving sand. Press Space and check for leftward motion, then lower the bottom edge. Test all directions. The targets are a response within 100 ms of a clear tilt, no false turns in 30 seconds flat and no chatter near diagonals.
+4. Press D and tilt left. Gravity should stay right until T restores tilt. T:Tilt is cyan for active tracking, dark gray for keyboard control, light gray while waiting and orange on fault. A fault holds the previous direction and leaves WASD available. Recovery should preserve a keyboard override.
 
-`world` 和 `genesis` 默认启用倾斜，初始向下。平放或两轴接近时保持上次方向。
-较强轴至少 16 格，且比另一轴强至少 6 格，连续两次读到不同序号的同向样本才转向。
-这组阈值、板卡轴向和响应时间待实板验证。
+`world` and `genesis` start with automatic tilt and downward gravity. Flat or ambiguous readings keep the last direction. The dominant axis must reach 16 counts and exceed the other by at least 6. Two distinct consecutive samples must agree. Confirm the thresholds, axes and response time on hardware.
 
-### 图形和终端回归
+### Graphics and terminal regression
 
-图形模式下按键直接生效，无需再按回车。测试初始向下的场景时请把板放平。
+Start with the board flat. Graphics modes read keys immediately.
 
-| 操作 | 预期结果 |
+| Try | Expected result |
 | --- | --- |
-| 输入 `world` 回车 | 顶栏 1Sand 高亮，金色沙粒组成两行 Hello World!，初始暂停。点按空格开始下落，沙粒被平台分流。再按空格暂停 |
-| 在世界中按 2 | 水流沿台阶下落，汇入右侧低处 |
-| 在世界中按 3 | 沙水混合场景自动运行。观察沙粒从缺口落入水中并沉底 |
-| 点按 W、A、S、D | 重力依次向上、左、下、右，边界不穿透，岩石和提示栏始终固定。暂停时可先选方向再按空格 |
-| 按 R、1、Q | R 重建当前场景并恢复向下重力，1 恢复暂停的沙字场景。两者都保留控制模式。Q 返回终端 |
-| 输入 `demo` 回车 | 落日、远山、松树、湖面和左下角 GENESIS。云和倒影持续移动，无明显撕裂 |
-| 在湖景中点按空格，再点按一次 | 终端文字叠加到湖景上，再恢复全屏湖景。按 Q 返回提示符 |
-| 输入 `create` 回车 | 星空中央显示金色 `Hello World!`。按 Q 返回 |
-| 输入 `create Genesis`，再试超过 17 个字符的文字 | 显示输入内容。短文字放大两倍，长文字用原尺寸，每 32 个字符换行。按任意可打印键退出 |
-| 湖景或沙水场景中按 CPU RESET | 恢复开机终端，无图形残留，传感器重新初始化 |
-| 在空提示符按退格，再输入 `hellx`、退格、`o`、回车 | 提示符保留，下一行显示 `Hello World!` |
-| 空行按主键盘回车，再用小键盘回车提交 `fib 12` | 空行换出一个新提示符，命令输出 144 |
-| 隔一秒执行两次 `time` | 显示复位后经过的毫秒数，差值约为输入间隔。32 位计数约 49.7 天回绕 |
-| 输入 `fib 0`、`fib 12`、`fib 47` | 分别显示 0、144、2971215073 |
-| 输入 `fib 48`、`fib -1` 或 `fib` | 提示范围 0..47，避免无符号 32 位溢出 |
-| 输入 `oops` | 显示 `Unknown Command` |
-| 执行 `echo` 加一段超过首行宽度的文本，再跨行退格 | 自动换行，能退回前一行，不能删除提示符 |
-| 连续回车超过 32 行，然后执行 `clear`、`help` | 滚屏和清屏后首行提示符均为普通命令行颜色，帮助列出命令 |
-| 执行 `game` | 在 1..32 中寻找种子，根据 Higher 和 Lower 提示在六次内猜中，或用 `quit` 返回 |
-| 再次按 CPU RESET | 恢复开机画面、光标、队列和计时器 |
+| `world`, Space twice | Paused gold letters in 1Sand fall around platforms and pause again. |
+| 2, then 3 | A waterfall collects on the right. In the mixed scene, sand sinks through water. |
+| W, A, S, D | Gravity follows each key without crossing walls or moving the rock and controls. |
+| R, 1, Q | Rebuild with gravity down, restore paused letters and return to the prompt. Reset and scene changes retain the control mode. |
+| `demo`, Space twice, Q | Clouds and reflections move over a lake at sunset. The terminal overlay toggles without obvious tearing. |
+| `create`, then `create Genesis` and a string longer than 17 characters | Gold text, 2× for short strings and native size for long ones, wrapping at 32 characters. Exit with a printable key. |
+| CPU RESET in lake or physics mode | A clean terminal and a restarted sensor. |
+| Backspace at an empty prompt, `hellx`, Backspace, `o`, Enter | The prompt stays intact and `Hello World!` appears. |
+| Enter on an empty line, then `fib 12` with keypad Enter | One new prompt, then 144. |
+| `time` twice a second apart | About 1,000 ms difference. The 32-bit counter wraps after about 49.7 days. |
+| `fib 0`, `fib 12`, `fib 47` | 0, 144, 2971215073. |
+| `fib 48`, `fib -1` or `fib` | A range hint for 0..47. |
+| `oops` | `Unknown Command`. |
+| A long `echo` line, then Backspace across the wrap | Editing crosses rows and stops at the prompt. |
+| More than 32 empty lines, `clear`, `help` | Scrolling and clearing preserve normal prompt color. Help lists commands. |
+| `game` | Guess 1–32 within six attempts using Higher and Lower, or type `quit`. |
+| CPU RESET | Boot banner, cursor, queue and timer reset. |
 
-## 回归覆盖
+## Regression coverage
 
-- [test_world_time.c](../sim/test_world_time.c) 覆盖四档、切速、32 位毫秒回绕、暂停、跨午夜、八段预览、手动选季和整年回绕。
-- v1.1.0 在 GPU 测试中加入日月、云层遮挡、星点、两档降雪与冻结画笔。物理测试加入四向雪、岩架消融、雪水总量守恒和最后一格产生首滴融水。花园测试检查高位开关、冬季音效状态、夏冠、秋色与落英、冬枝、常青树和春季恢复。整机测试覆盖开场黎明、暂停预览、选季开关和跨季保留天气。
-
-- [tb_rom.v](../sim/tb_rom.v) 使用独立的稀疏测试镜像，同时检查取指和常量读取，覆盖 64 KiB ROM 的四个 16 KiB 分区、末字节、半字符号扩展，以及 `0x0001_0000` 未映射读零。无需 GCC。
-- `sim/tb_units.v` 单独检查 RAM 字节写使能、符号扩展、错误奇偶校验、半帧超时恢复、12.5 kHz 回车和退格、小键盘回车、左右 Shift、Caps Lock 和 FIFO 满载回绕。
-- `sim/tb_gpu.v` 检查矩形裁剪、直线、透明字模、调色板、像素放大、交换时机和天空色带。用岩石覆盖半条生成线，在 320 × 240 显存执行降雨与播种，检查前台保护、后台物质和周期预算。
-- `sim/tb_physics.v` 穷举 2,048 组沙水局部组合，检查水面扩散、障碍物阻挡和纯沙场景跳过水流更新。在 16 × 12 网格上连续更新 1,000 步，检查每轮扫描每格只写一次、岩石不动及全部颜色计数守恒。另测种子下沉、耗水、种类、年龄上限、400 步的干沙播种与降雨生长，以及奇偶行上的枯萎速度、回填恢复和种子移动。
-- `sim/tb_garden.v` 检查按键消抖、LED16 颜色、音频 PWM、静音、精灵容量、裁剪和花草树木的代表像素。`tb_gpu` 还检查冻结落笔时的前台隔离、提示栏、分块相位和两种降雨强度。`tb_top` 在 `god` 中用开关和中心键种树，核对音频引脚的低电平与高阻态、光标移动、暴雨和退出。
-- `sim/tb_adxl362.v` 通过引脚模型核对 SPI 边沿、命令、等待、三轴整组发布、序号回绕、错误 ID、停更、配置异常、重试及传输中复位。
-- 普通代码推送运行 Linux CI。拉取请求、标签推送和手动触发增加 Windows CI。仅修改 Markdown 的普通推送和拉取请求跳过仿真。
-
-## 验证记录
-
-### v1.1.0 · 64 KiB ROM（2026-12-22）
-
-本次在 Windows（Python 3.13.11、Vivado 2020.2）和 WSL Ubuntu（Python 3.14.4、Icarus 12.0、RV32I 交叉 GCC 14.2.0）验证。耗时取自脚本计时，包含选中整机时的固件编译，不含 Windows 启动 WSL 的时间。
-
-| 验证 | 实测结果 |
+| Test | Coverage |
 | --- | --- |
-| 快速回归 | `--quick --jobs 7` 七台通过，3.40 秒。单独运行 GPU 和物理的快速测试，串行 1.37 秒，两路并行 0.87 秒 |
-| 宿主时钟 | GCC 15.2.0 以 `-Wall -Wextra -Werror` 编译通过，四档速率、切速、毫秒回绕、暂停恢复、午夜、八段预览、手动选季和整年回绕均通过 |
-| Icarus 完整回归 | `--jobs 7` 七台通过，470.16 秒，其中 `tb_top` 468.33 秒。另用 `--unit --bench tb_garden` 通过加强后的 36 株满载测试，反转根的采集顺序，检查最后一株在行预算内正确覆盖树干 |
-| XSim RTL | `--xsim` 通过，173.57 秒。两套整机仿真均检查终端、演示、造字、前三个物理场景、倾斜、开场、花园和造景模式 |
-| 帧预算 | GPU 单测湿场景 STEP 用 336,680 个时钟。两套整机仿真从上一帧翻页到下一次请求 PRESENT，含日出调色、降雨与水流扩散，用 348,458 / 420,000 个时钟，余 2.86 ms。该数值是指定场景的测量值 |
-| 固件和 ROM | `-Os -flto` 下占 15,944 / 65,536 字节（24.33%），余 49,592 字节。核对两个仿真镜像的 16,384 个小端字与补零。另用临时链接样例确认 65,536 字节可放入，65,540 字节越界失败 |
-| Vivado 实现 | `python scripts/build.py build` 通过。综合 0 错误、0 警告。布线后占 5,967 个 Slice LUT、1,666 个寄存器、96 个 RAMB36 和 1 个 RAMB18（96.5 / 135 个 BRAM 块，71.48%）、3 个 DSP。25 MHz 建立余量 +1.973 ns，保持余量 +0.044 ns，所有已约束路径满足时序 |
-| DRC 与比特流 | 0 错误、0 严重警告，4 条 DSP 输入、乘法和输出流水线建议涉及显存地址计算。生成 `build/genesis.bit`（3,825,888 字节），已核对目标器件、配置数据长度、同步字和输入时间戳 |
-| 布线后引脚仿真 | `--pins` 通过，含独立实现共 236.38 秒。通过 PS/2 输入并用退格修正 `hello`，逐像素核对 VGA 前六行，输出 `GENESIS PINS PASS`。时序余量与构建一致 |
+| [Host clock](../sim/test_world_time.c) | Speeds, pauses, millisecond wrap, midnight, eight time stops, manual seasons and year wrap |
+| [ROM](../sim/tb_rom.v) | Both ports across four 16 KiB regions, last byte, sign extension and unmapped reads at `0x0001_0000` |
+| [Units](../sim/tb_units.v) | RAM byte lanes, sign extension, PS/2 errors and timeouts, editing, modifiers, keypad Enter and FIFO wrap |
+| [GPU](../sim/tb_gpu.v) | Drawing, scaling, swaps, front-buffer isolation, sky, precipitation, frozen edits and cycle budgets |
+| [Physics](../sim/tb_physics.v) | 2,048 local combinations, water flow and barriers, 1,000 steps on a 16 × 12 grid, germination, wilting, recovery, seed motion and snow conservation |
+| [Garden](../sim/tb_garden.v) | Buttons, LED16, audio, all 36 sprite slots, clipping, seasonal foliage, petals and representative pixels |
+| [Accelerometer](../sim/tb_adxl362.v) | SPI edges, setup, atomic samples, sequence wrap, faults, retry and reset during transfers |
+| [SoC](../sim/tb_top.v) | Boot, prompt, graphics, tilt, weather, seasons, planting with switches and buttons, audio pins and exit paths |
 
-**实板待验收。** 本轮未运行 `prog`。引脚功能仿真未模拟板外延迟，也未拨动实体开关。按[昼夜与四季验收](#v110-昼夜与四季验收)检查 SW8–11、切速与暂停、日夜配色、满载植被及落英、积雪与融水、倾斜控制和 J8 音效。
+[CI](../.github/workflows/smoke.yml) runs Linux on code pushes and adds Windows for pull requests, tags and manual runs. Markdown-only branch pushes and pull requests skip simulation.
 
-### 早期 16 KiB 版本记录
+## Demo capture
 
-以下内容摘自扩容前的提交 `0a0e32d`，仅供历史对照。本轮没有复跑该版本。
+The [README animation](genesis.gif) samples the 640 × 480 RGB output of [genesis_soc](../rtl/soc/genesis_soc.v) running the v1.2.0 firmware under Verilator 5.032. A temporary testbench supplied the VGA scan coordinates, injected `genesis` through the ASCII input and emulated the ADXL362 over SPI. After the automatic sequence, it sent C to advance seasons, toggled winter snow with F, then simulated a left tilt followed by a downward tilt. The GIF skips frames and holds selected views. It illustrates the simulation only. Use the board checklist to assess physical controls and real-time motion.
 
-- 宿主时钟测试 [test_world_time.c](../sim/test_world_time.c) 通过：四档速率、切速连续、32 位毫秒回绕、暂停与恢复、跨午夜、八段预览、手动选季和整年回绕。
-- `scripts/sim.py --unit` 通过（tb_garden、tb_units、tb_gpu、tb_physics、tb_adxl362）。`scripts/sim.py` 的 Icarus 整机回归通过，`tb_top` 覆盖终端、demo、create、world 前三景、倾斜、god、genesis 开场及 v1.1.0 昼夜四季断言。本机完整 `tb_top` 约 11 分钟，故将其外部等待超时从 600 秒提高到 1800 秒，未改动断言。
-- `scripts/sim.py --xsim` 通过，输出 `GENESIS PASS`。
-- `scripts/sim.py --pins` 通过，输出 `GENESIS PINS PASS`；布线后网表逐像素核对 VGA 前六行，时序结果与 `build` 一致。该测试不覆盖板外信号延迟和新增开关交互。
-- `scripts/build.py build` 通过：WSL RV32I 固件占用 15,944 / 16,384 字节（`-Os -flto`，余量 440 字节）；综合 0 错误 0 警告；布局布线后 DRC 0 错误、4 条 DSP 流水线建议警告；综合报告的主资源为 LUT1–LUT6 共 5,470、触发器 1,621、84 个 RAMB36、1 个 RAMB18 和 3 个 DSP48E1；25 MHz 建立余量 +1.950 ns，保持余量 +0.064 ns；生成 `build/genesis.bit`。
-- 另用临时 RTL 测试台渲染天空层和植物精灵，检查四季正午、黎明、星夜和降雪的渲染色调与遮挡关系（临时脚本未提交）。
+## Verification record
 
-以上为仿真与实现结果；实板验收尚未执行。不同 GCC 版本可能改变 15,944 字节的 ROM 余量；天空合成、调色板刷新、融雪节奏、落英观感、新开关手感及冬季风声仍需按上文步骤在实板确认。
+- **v1.2.0 (`5617b60`)** · Windows with WSL Ubuntu. The seven Icarus benches passed `--quick --jobs 6`. The full `--bench tb_physics` run also passed, including 1,000 conservation steps, wilting on both block alignments, recovery and species-specific seeds. The firmware used 16,156 of 65,536 ROM bytes. This check did not include full SoC regression, Vivado implementation or board testing.
+- **v1.1.0, 64 KiB ROM** · The recorded Icarus and XSim regressions and routed pin simulation passed. Vivado 2020.2 reported 5,967 slice LUTs, 1,666 registers, 96.5 BRAM blocks and 3 DSPs. Setup and hold slack at 25 MHz were +1.973 ns and +0.044 ns. The firmware used 15,944 bytes. Physical acceptance was pending.
 
-以下为此前版本的历史记录。
-
-| 环境 | 结果 |
-| --- | --- |
-| WSL GCC、Icarus | 固件占用 13,396 / 16,384 字节 ROM。单元测试通过，覆盖成熟树冠顶部和上方空白像素 |
-| XSim RTL | 整机回归通过，包含启动标题、默认沙字平台和暂停状态、按 3 切换混合场景及造景模式。新版标题尚未重跑布线后引脚仿真 |
-| Vivado 2020.2 | 使用 84 个 RAMB36、1 个 RAMB18 和 3 个 DSP48E1。25 MHz 建立余量 +2.969 ns，保持余量 +0.052 ns。四条显存地址 DSP 流水线建议，无 DRC 错误 |
-| 实板 | 开发者已确认 Phase 6 演示达到预期。后续造景、音效、新首页和树高调整仍待实板验收 |
-
-时序结果覆盖已约束的内部路径。自动演示节奏、倾斜方向和响应、按钮手感、LED 亮度、植物观感及 J8 听感需要实板确认。
+See the [full historical measurements in Chinese](development.zh-CN.md#验证记录) for tool versions, frame budgets, implementation details and earlier 16 KiB builds.
